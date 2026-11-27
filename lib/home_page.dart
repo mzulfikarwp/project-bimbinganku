@@ -1,0 +1,1029 @@
+import 'package:flutter/material.dart';
+import 'auth_page.dart';
+import 'create_session_page.dart';
+import 'notifications_page.dart';
+import 'session_detail_page.dart';
+
+class BimbinganSession {
+  final String id;
+  final String title;
+  final String partnerName;
+  final String scheduleText;
+  final bool isUpcoming;
+  final String description;
+  String status; // 'menunggu', 'disetujui', 'selesai', 'ditolak', 'dibatalkan'
+  final List<String> attachments;
+  final List<SessionComment> comments;
+
+  BimbinganSession({
+    required this.id,
+    required this.title,
+    required this.partnerName,
+    required this.scheduleText,
+    required this.status,
+    required this.description,
+    this.isUpcoming = false,
+    this.attachments = const [],
+    this.comments = const [],
+  });
+}
+
+class MenteeStudent {
+  final String name;
+  final String nim;
+  final String focusTopic;
+  final int completedSessions;
+
+  MenteeStudent({
+    required this.name,
+    required this.nim,
+    required this.focusTopic,
+    required this.completedSessions,
+  });
+}
+
+class HomePage extends StatefulWidget {
+  final String role; // 'mahasiswa' atau 'dosen'
+  final String userName;
+
+  const HomePage({
+    super.key,
+    required this.role,
+    required this.userName,
+  });
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  int _selectedIndex = 0;
+  String _selectedFilter = 'proses'; // 'proses' atau 'selesai'
+
+  late String _currentName;
+  String _identityInfo = '';
+  bool _showNearestCard = true;
+
+  late List<BimbinganSession> _sessions;
+  late List<MenteeStudent> _mentees;
+  late List<AppNotificationItem> _notifications;
+
+  final List<String> _lecturerOptions = const [
+    'Bu Maya',
+    'Pak Budi',
+    'Pak Andi',
+  ];
+
+  bool get _isDosen => widget.role.toLowerCase() == 'dosen';
+
+  @override
+  void initState() {
+    super.initState();
+    _currentName = widget.userName;
+    _identityInfo = _isDosen ? 'NIP: 198805122015042001' : 'NIM: 2210511045';
+    _sessions = _isDosen ? _dummyDosenSessions() : _dummyMahasiswaSessions();
+    _mentees = _dummyMentees();
+    _notifications = _dummyNotifications();
+  }
+
+  List<AppNotificationItem> _dummyNotifications() {
+    if (_isDosen) {
+      return [
+        AppNotificationItem(
+          id: 'n1',
+          title: 'Pengajuan sesi baru dari Citra Dewi',
+          subtitle: 'Konsultasi Bab 3 • Menunggu persetujuan',
+          type: NotificationType.schedule,
+          targetSessionId: '2',
+          isRead: false,
+        ),
+        AppNotificationItem(
+          id: 'n2',
+          title: 'Raka Pratama membuka sesi Revisi Bab 2 - Skripsi',
+          subtitle: 'Jadwal terdekat: Jumat, 27 Nov • 13:30 WIB',
+          type: NotificationType.comment,
+          targetSessionId: '1',
+          isRead: true,
+        ),
+      ];
+    }
+
+    return [
+      AppNotificationItem(
+        id: 'n1',
+        title: 'Bu Maya menyetujui sesi Revisi Bab 2 - Skripsi',
+        subtitle: 'Jadwal: Jumat, 27 Nov • 13:30 WIB',
+        type: NotificationType.approved,
+        targetSessionId: '1',
+        isRead: false,
+      ),
+      AppNotificationItem(
+        id: 'n2',
+        title: 'Catatan baru pada Konsultasi Metodologi',
+        subtitle: 'Bu Maya: Siapkan rancangan alur pengujian sistem.',
+        type: NotificationType.comment,
+        targetSessionId: '2',
+        isRead: false,
+      ),
+      AppNotificationItem(
+        id: 'n3',
+        title: 'Sesi Bimbingan Awal Topik ditandai selesai',
+        subtitle: 'Cek catatan akhir di halaman detail sesi',
+        type: NotificationType.schedule,
+        targetSessionId: '3',
+        isRead: true,
+      ),
+    ];
+  }
+
+  List<MenteeStudent> _dummyMentees() {
+    return [
+      MenteeStudent(
+        name: 'Raka Pratama',
+        nim: '2210511045',
+        focusTopic: 'Revisi Bab 2 - Tinjauan Pustaka',
+        completedSessions: 4,
+      ),
+      MenteeStudent(
+        name: 'Citra Dewi',
+        nim: '2210511062',
+        focusTopic: 'Bab 3 - Perancangan Sistem & ERD',
+        completedSessions: 3,
+      ),
+      MenteeStudent(
+        name: 'Dimas Arya',
+        nim: '2210511089',
+        focusTopic: 'Bab 1 - Penajaman Masalah & Tujuan',
+        completedSessions: 2,
+      ),
+    ];
+  }
+
+  List<BimbinganSession> _dummyMahasiswaSessions() {
+    return [
+      BimbinganSession(
+        id: '1',
+        title: 'Revisi Bab 2 - Skripsi',
+        partnerName: 'Bu Maya',
+        scheduleText: 'Jumat, 27 Nov • 13:30 WIB',
+        status: 'disetujui',
+        isUpcoming: true,
+        description:
+            'Membahas perbaikan alur landasan teori, keterkaitan penelitian terdahulu, dan penyelarasan kerangka pemikiran.',
+        attachments: ['Draf_Bab2_Revisi1.pdf'],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Perbaiki alur landasan teori dan tambahkan referensi terbaru.',
+          ),
+          SessionComment(
+            authorName: 'Raka Pratama',
+            authorRole: 'Mahasiswa',
+            message: 'Siap Bu, draf revisi sudah saya lampirkan.',
+          ),
+        ],
+      ),
+      BimbinganSession(
+        id: '2',
+        title: 'Konsultasi Metodologi',
+        partnerName: 'Bu Maya',
+        scheduleText: 'Senin, 30 Nov • 10:00 WIB',
+        status: 'menunggu',
+        description:
+            'Diskusi rencana pengujian MVP aplikasi BimbinganKu dan pembagian tahapan pengembangan.',
+        attachments: [],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Siapkan rancangan alur pengujian sistem.',
+          ),
+        ],
+      ),
+      BimbinganSession(
+        id: '3',
+        title: 'Bimbingan Awal Topik',
+        partnerName: 'Bu Maya',
+        scheduleText: '15 Nov • 09:00 WIB',
+        status: 'selesai',
+        description:
+            'Penyamaan persepsi ruang lingkup proyek capstone dan target MVP.',
+        attachments: ['Proposal_Singkat.pdf'],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Topik disetujui, lanjutkan penyusunan Bab 1 dan Bab 2.',
+          ),
+        ],
+      ),
+      BimbinganSession(
+        id: '4',
+        title: 'Diskusi Rumusan Masalah',
+        partnerName: 'Bu Maya',
+        scheduleText: '08 Nov • 11:00 WIB',
+        status: 'selesai',
+        description:
+            'Menajamkan rumusan masalah agar sesuai dengan cakupan bimbingan mahasiswa dan dosen.',
+        attachments: [],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Rumusan masalah dipersempit agar fokus ke MVP.',
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<BimbinganSession> _dummyDosenSessions() {
+    return [
+      BimbinganSession(
+        id: '1',
+        title: 'Revisi Bab 2 - Skripsi',
+        partnerName: 'Raka Pratama',
+        scheduleText: 'Jumat, 27 Nov • 13:30 WIB',
+        status: 'disetujui',
+        isUpcoming: true,
+        description:
+            'Review perbaikan landasan teori dan kesiapan struktur bab berikutnya.',
+        attachments: ['Draf_Bab2_Raka.pdf'],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Cek ulang konsistensi tabel dan diagram alur.',
+          ),
+        ],
+      ),
+      BimbinganSession(
+        id: '2',
+        title: 'Konsultasi Bab 3',
+        partnerName: 'Citra Dewi',
+        scheduleText: 'Senin, 30 Nov • 10:00 WIB',
+        status: 'menunggu',
+        description:
+            'Pemeriksaan rancangan arsitektur sistem dan perancangan tabel basis data.',
+        attachments: [],
+        comments: [],
+      ),
+      BimbinganSession(
+        id: '3',
+        title: 'Review Progres Kode',
+        partnerName: 'Raka Pratama',
+        scheduleText: '14 Nov • 14:00 WIB',
+        status: 'selesai',
+        description:
+            'Evaluasi progres antarmuka awal aplikasi dan alur navigasi.',
+        attachments: [],
+        comments: [
+          SessionComment(
+            authorName: 'Bu Maya',
+            authorRole: 'Dosen',
+            message: 'Struktur halaman auth dan beranda sudah berjalan baik.',
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<BimbinganSession> get _filteredSessions {
+    if (_selectedFilter == 'selesai') {
+      return _sessions.where((s) => s.status == 'selesai').toList();
+    }
+    return _sessions
+        .where((s) => s.status == 'menunggu' || s.status == 'disetujui')
+        .toList();
+  }
+
+  List<BimbinganSession> get _historySessions {
+    return _sessions
+        .where((s) =>
+            s.status == 'selesai' ||
+            s.status == 'ditolak' ||
+            s.status == 'dibatalkan')
+        .toList();
+  }
+
+  BimbinganSession? get _nearestSession {
+    for (final s in _sessions) {
+      if (s.isUpcoming && s.status != 'selesai') {
+        return s;
+      }
+    }
+    for (final s in _sessions) {
+      if (s.status == 'disetujui' || s.status == 'menunggu') {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  void _openSessionDetail(BimbinganSession session) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SessionDetailPage(
+          title: session.title,
+          partnerName: session.partnerName,
+          scheduleText: session.scheduleText,
+          status: session.status,
+          description: session.description,
+          currentUserName: _currentName,
+          isDosen: _isDosen,
+          initialAttachments: session.attachments,
+          initialComments: session.comments,
+        ),
+      ),
+    ).then((_) {
+      setState(() {});
+    });
+  }
+
+  void _openSessionById(String sessionId) {
+    BimbinganSession? found;
+    for (final s in _sessions) {
+      if (s.id == sessionId) {
+        found = s;
+        break;
+      }
+    }
+    if (found != null) {
+      _openSessionDetail(found);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sesi tidak ditemukan pada daftar aktif.')),
+      );
+    }
+  }
+
+  void _openNotificationsPage() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NotificationsPage(
+          notifications: _notifications,
+          onOpenSessionById: _openSessionById,
+          onMarkAllRead: () => setState(() {}),
+        ),
+      ),
+    ).then((_) {
+      setState(() {});
+    });
+  }
+
+  void _updateSessionStatus(String id, String newStatus) {
+    BimbinganSession? target;
+    setState(() {
+      final index = _sessions.indexWhere((s) => s.id == id);
+      if (index != -1) {
+        _sessions[index].status = newStatus;
+        target = _sessions[index];
+      }
+      if (target != null) {
+        NotificationType notifType = NotificationType.schedule;
+        if (newStatus == 'disetujui') notifType = NotificationType.approved;
+        if (newStatus == 'ditolak') notifType = NotificationType.rejected;
+
+        _notifications.insert(
+          0,
+          AppNotificationItem(
+            id: DateTime.now().millisecondsSinceEpoch.toString(),
+            title: 'Status "${target!.title}" diubah menjadi $newStatus',
+            subtitle: '${target!.partnerName} • ${target!.scheduleText}',
+            type: notifType,
+            targetSessionId: target!.id,
+            isRead: false,
+          ),
+        );
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Status sesi diubah menjadi "$newStatus"')),
+    );
+  }
+
+  Future<void> _openCreateSessionPage() async {
+    final createdSession = await Navigator.push<BimbinganSession>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateSessionPage(
+          isDosen: _isDosen,
+          currentUserName: _currentName,
+          lecturerOptions: _lecturerOptions,
+        ),
+      ),
+    );
+
+    if (createdSession == null || !mounted) return;
+
+    setState(() {
+      _sessions.insert(0, createdSession);
+      _selectedFilter = 'proses';
+      _notifications.insert(
+        0,
+        AppNotificationItem(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          title: _isDosen
+              ? 'Slot baru dibuat: ${createdSession.title}'
+              : 'Pengajuan dikirim ke ${createdSession.partnerName}',
+          subtitle: '${createdSession.title} • ${createdSession.scheduleText}',
+          type: NotificationType.schedule,
+          targetSessionId: createdSession.id,
+          isRead: false,
+        ),
+      );
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _isDosen
+              ? 'Slot bimbingan baru ditambahkan'
+              : 'Pengajuan sesi ke ${createdSession.partnerName} dikirim (Menunggu)',
+        ),
+      ),
+    );
+  }
+
+  void _showEditProfileDialog() {
+    final nameController = TextEditingController(text: _currentName);
+    final identityController = TextEditingController(text: _identityInfo);
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit Profil'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(
+                labelText: 'Nama Lengkap',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: identityController,
+              decoration: InputDecoration(
+                labelText: _isDosen ? 'NIP / NIDN' : 'NIM',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              nameController.dispose();
+              identityController.dispose();
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final newName = nameController.text.trim();
+              final newIdentity = identityController.text.trim();
+              setState(() {
+                if (newName.isNotEmpty) {
+                  _currentName = newName;
+                }
+                _identityInfo = newIdentity;
+              });
+              nameController.dispose();
+              identityController.dispose();
+              Navigator.pop(dialogContext);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Profil diperbarui')),
+              );
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> get _pages {
+    if (_isDosen) {
+      return [
+        _buildBerandaBody(),
+        _buildMhsBimbinganTab(),
+        _buildRiwayatTab(),
+        _buildProfilTab(),
+      ];
+    }
+
+    return [
+      _buildBerandaBody(),
+      _buildRiwayatTab(),
+      _buildProfilTab(),
+    ];
+  }
+
+  List<BottomNavigationBarItem> get _navItems {
+    return [
+      const BottomNavigationBarItem(
+        icon: Icon(Icons.home_outlined),
+        activeIcon: Icon(Icons.home),
+        label: 'Beranda',
+      ),
+      if (_isDosen)
+        const BottomNavigationBarItem(
+          icon: Icon(Icons.people_outline),
+          activeIcon: Icon(Icons.people),
+          label: 'Mhs Bimbingan',
+        ),
+      const BottomNavigationBarItem(
+        icon: Icon(Icons.history_outlined),
+        activeIcon: Icon(Icons.history),
+        label: 'Riwayat',
+      ),
+      const BottomNavigationBarItem(
+        icon: Icon(Icons.person_outline),
+        activeIcon: Icon(Icons.person),
+        label: 'Profil',
+      ),
+    ];
+  }
+
+  Widget _buildBerandaBody() {
+    final selesaiCount = _sessions.where((s) => s.status == 'selesai').length;
+    final menungguCount = _sessions.where((s) => s.status == 'menunggu').length;
+    final upcoming = _nearestSession;
+    final items = _filteredSessions;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+      children: [
+        Text(
+          'Halo, $_currentName (${_isDosen ? 'Dosen' : 'Mahasiswa'})',
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _isDosen
+              ? '${_mentees.length} Mahasiswa Bimbingan aktif'
+              : 'Dosen Pembimbing: Bu Maya',
+          style: TextStyle(color: Colors.grey[700]),
+        ),
+        const SizedBox(height: 16),
+
+        if (_showNearestCard && upcoming != null) ...[
+          Card(
+            color: const Color(0xFF1565C0),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'JADWAL TERDEKAT',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isDosen
+                        ? '${upcoming.title} - ${upcoming.partnerName}'
+                        : upcoming.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _isDosen
+                        ? upcoming.scheduleText
+                        : '${upcoming.partnerName} • ${upcoming.scheduleText}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white70),
+                      ),
+                      onPressed: () => _openSessionDetail(upcoming),
+                      child: const Text('Lihat Detail'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        Row(
+          children: [
+            _buildSummaryPill(
+              label: '$selesaiCount Selesai',
+              bgColor: Colors.green.shade100,
+              textColor: Colors.green.shade900,
+            ),
+            const SizedBox(width: 10),
+            _buildSummaryPill(
+              label: '$menungguCount Menunggu',
+              bgColor: Colors.orange.shade100,
+              textColor: Colors.orange.shade900,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        const Text(
+          'Sesi & Jadwal Bimbingan',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            ChoiceChip(
+              label: const Text('Proses'),
+              selected: _selectedFilter == 'proses',
+              onSelected: (_) {
+                setState(() => _selectedFilter = 'proses');
+              },
+            ),
+            const SizedBox(width: 10),
+            ChoiceChip(
+              label: const Text('Selesai'),
+              selected: _selectedFilter == 'selesai',
+              onSelected: (_) {
+                setState(() => _selectedFilter = 'selesai');
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        if (items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text('Belum ada sesi pada filter ini.'),
+            ),
+          )
+        else
+          ...items.map(_buildSessionCard),
+      ],
+    );
+  }
+
+  Widget _buildMhsBimbinganTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Mahasiswa Bimbingan',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${_mentees.length} mahasiswa terdaftar (data dummy)',
+          style: TextStyle(color: Colors.grey[700]),
+        ),
+        const SizedBox(height: 14),
+        ..._mentees.map(
+          (m) => Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 8,
+              ),
+              leading: CircleAvatar(
+                child: Text(m.name[0].toUpperCase()),
+              ),
+              title: Text(
+                m.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 2),
+                  Text('NIM: ${m.nim}'),
+                  Text(
+                    m.focusTopic,
+                    style: TextStyle(color: Colors.grey[700], fontSize: 12),
+                  ),
+                ],
+              ),
+              trailing: Chip(
+                label: Text('${m.completedSessions}x Selesai'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRiwayatTab() {
+    final historyItems = _historySessions;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Riwayat Bimbingan',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Sesi yang telah selesai, ditolak, atau dibatalkan',
+          style: TextStyle(color: Colors.grey[700]),
+        ),
+        const SizedBox(height: 14),
+        if (historyItems.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 36),
+            child: Center(
+              child: Text('Belum ada riwayat bimbingan.'),
+            ),
+          )
+        else
+          ...historyItems.map(_buildSessionCard),
+      ],
+    );
+  }
+
+  Widget _buildSummaryPill({
+    required String label,
+    required Color bgColor,
+    required Color textColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _buildSessionCard(BimbinganSession session) {
+    Color badgeBg = Colors.blue.shade50;
+    Color badgeText = Colors.blue.shade800;
+    String statusLabel = 'Disetujui';
+
+    if (session.status == 'menunggu') {
+      badgeBg = Colors.orange.shade50;
+      badgeText = Colors.orange.shade800;
+      statusLabel = 'Menunggu';
+    } else if (session.status == 'selesai') {
+      badgeBg = Colors.green.shade50;
+      badgeText = Colors.green.shade800;
+      statusLabel = 'Selesai';
+    } else if (session.status == 'ditolak' || session.status == 'dibatalkan') {
+      badgeBg = Colors.red.shade50;
+      badgeText = Colors.red.shade800;
+      statusLabel = session.status == 'ditolak' ? 'Ditolak' : 'Dibatalkan';
+    }
+
+    final latestComment =
+        session.comments.isNotEmpty ? session.comments.last.message : '';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openSessionDetail(session),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                session.title,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${session.partnerName} • ${session.scheduleText}',
+                style: TextStyle(color: Colors.grey[700], fontSize: 13),
+              ),
+              if (latestComment.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Catatan: $latestComment',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        color: badgeText,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  _buildCardActionButtons(session),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCardActionButtons(BimbinganSession session) {
+    if (session.status == 'selesai' ||
+        session.status == 'ditolak' ||
+        session.status == 'dibatalkan') {
+      return const SizedBox.shrink();
+    }
+
+    if (!_isDosen) {
+      if (session.status == 'menunggu') {
+        return TextButton(
+          onPressed: () => _updateSessionStatus(session.id, 'dibatalkan'),
+          child: const Text('Batalkan', style: TextStyle(color: Colors.red)),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    if (session.status == 'menunggu') {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _updateSessionStatus(session.id, 'ditolak'),
+            child: const Text('Tolak', style: TextStyle(color: Colors.red)),
+          ),
+          const SizedBox(width: 4),
+          FilledButton.tonal(
+            onPressed: () => _updateSessionStatus(session.id, 'disetujui'),
+            child: const Text('Setujui'),
+          ),
+        ],
+      );
+    }
+
+    if (session.status == 'disetujui') {
+      return FilledButton.tonal(
+        onPressed: () => _updateSessionStatus(session.id, 'selesai'),
+        child: const Text('Tandai Selesai'),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+
+  Widget _buildProfilTab() {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const SizedBox(height: 8),
+        const Center(
+          child: CircleAvatar(
+            radius: 36,
+            child: Icon(Icons.person, size: 36),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          _currentName,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${_isDosen ? 'Dosen' : 'Mahasiswa'}${_identityInfo.isNotEmpty ? ' • $_identityInfo' : ''}',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey[700]),
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: OutlinedButton.icon(
+            onPressed: _showEditProfileDialog,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Edit Profil'),
+          ),
+        ),
+        const SizedBox(height: 24),
+        const Text(
+          'Pengaturan',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: SwitchListTile(
+            title: const Text('Tampilkan Kartu Jadwal Terdekat'),
+            subtitle: const Text('Menampilkan pengingat sesi terdekat di Beranda'),
+            value: _showNearestCard,
+            onChanged: (value) {
+              setState(() => _showNearestCard = value);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Tentang Aplikasi'),
+            subtitle: Text('BimbinganKu Lite • Mode UI & Dummy Data'),
+          ),
+        ),
+        const SizedBox(height: 24),
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const AuthPage()),
+            );
+          },
+          icon: const Icon(Icons.logout),
+          label: const Text('Keluar / Ganti Akun'),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showBerandaFab = _selectedIndex == 0;
+    final unreadNotifCount = _notifications.where((n) => !n.isRead).length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('BimbinganKu'),
+        actions: [
+          IconButton(
+            tooltip: 'Notifikasi',
+            icon: Badge(
+              isLabelVisible: unreadNotifCount > 0,
+              label: Text('$unreadNotifCount'),
+              child: const Icon(Icons.notifications_none),
+            ),
+            onPressed: _openNotificationsPage,
+          ),
+          IconButton(
+            tooltip: 'Profil',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () {
+              setState(() {
+                _selectedIndex = _isDosen ? 3 : 2;
+              });
+            },
+          ),
+        ],
+      ),
+      body: _pages[_selectedIndex],
+      floatingActionButton: showBerandaFab
+          ? FloatingActionButton.extended(
+              onPressed: _openCreateSessionPage,
+              icon: const Icon(Icons.add),
+              label: Text(_isDosen ? 'Atur Slot' : 'Booking Sesi'),
+            )
+          : null,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        type: BottomNavigationBarType.fixed,
+        items: _navItems,
+        onTap: (index) {
+          setState(() {
+            _selectedIndex = index;
+          });
+        },
+      ),
+    );
+  }
+}
