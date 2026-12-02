@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'auth_page.dart';
+import 'chat/chat_dummy.dart';
+import 'chat/chat_list_page.dart';
+import 'chat/chat_room_page.dart';
 import 'create_session_page.dart';
 import 'notifications_page.dart';
 import 'session_detail_page.dart';
@@ -522,6 +525,7 @@ class _HomePageState extends State<HomePage> {
     return [
       _buildBerandaBody(),
       _buildRiwayatTab(),
+      const ChatListPage(),
       _buildProfilTab(),
     ];
   }
@@ -544,6 +548,12 @@ class _HomePageState extends State<HomePage> {
         activeIcon: Icon(Icons.history),
         label: 'Riwayat',
       ),
+      if (!_isDosen)
+        const BottomNavigationBarItem(
+          icon: Icon(Icons.chat_bubble_outline),
+          activeIcon: Icon(Icons.chat_bubble),
+          label: 'Chat',
+        ),
       const BottomNavigationBarItem(
         icon: Icon(Icons.person_outline),
         activeIcon: Icon(Icons.person),
@@ -684,6 +694,22 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  void _openChatWithMentee(MenteeStudent m) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatRoomPage(
+          dosen: Dosen(
+            id: 'mhs_${m.nim}',
+            nama: m.name,
+            bidang: 'NIM ${m.nim}',
+          ),
+          autoReply: 'Baik Bu, terima kasih. Akan saya kerjakan.',
+        ),
+      ),
+    );
+  }
+
   Widget _buildMhsBimbinganTab() {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -724,8 +750,20 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
               ),
-              trailing: Chip(
-                label: Text('${m.completedSessions}x Selesai'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Chip(
+                    label: Text('${m.completedSessions}x Selesai'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  IconButton(
+                    tooltip: 'Chat dengan ${m.name}',
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    onPressed: () => _openChatWithMentee(m),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1000,7 +1038,7 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.account_circle_outlined),
             onPressed: () {
               setState(() {
-                _selectedIndex = _isDosen ? 3 : 2;
+                _selectedIndex = _navItems.length - 1; // Profil selalu tab terakhir
               });
             },
           ),
