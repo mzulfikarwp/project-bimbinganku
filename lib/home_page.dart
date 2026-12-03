@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'auth_page.dart';
+import 'calendar_page.dart';
 import 'chat/chat_dummy.dart';
 import 'chat/chat_list_page.dart';
 import 'chat/chat_room_page.dart';
 import 'create_session_page.dart';
 import 'notifications_page.dart';
 import 'session_detail_page.dart';
+import 'settings_page.dart';
 
 class BimbinganSession {
   final String id;
@@ -512,11 +514,30 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // Sesi diubah jadi entri kalender (teks jadwal di-parse ke tanggal).
+  List<CalendarEvent> get _calendarEvents {
+    final result = <CalendarEvent>[];
+    for (final s in _sessions) {
+      final date = parseScheduleText(s.scheduleText);
+      if (date == null) continue; // format tidak dikenali, dilewati
+      result.add(
+        CalendarEvent(
+          date: date,
+          title: s.title,
+          partner: s.partnerName,
+          status: s.status,
+        ),
+      );
+    }
+    return result;
+  }
+
   List<Widget> get _pages {
     if (_isDosen) {
       return [
         _buildBerandaBody(),
         _buildMhsBimbinganTab(),
+        CalendarPage(events: _calendarEvents),
         _buildRiwayatTab(),
         _buildProfilTab(),
       ];
@@ -524,6 +545,7 @@ class _HomePageState extends State<HomePage> {
 
     return [
       _buildBerandaBody(),
+      CalendarPage(events: _calendarEvents),
       _buildRiwayatTab(),
       const ChatListPage(),
       _buildProfilTab(),
@@ -543,6 +565,11 @@ class _HomePageState extends State<HomePage> {
           activeIcon: Icon(Icons.people),
           label: 'Mhs Bimbingan',
         ),
+      const BottomNavigationBarItem(
+        icon: Icon(Icons.calendar_month_outlined),
+        activeIcon: Icon(Icons.calendar_month),
+        label: 'Kalender',
+      ),
       const BottomNavigationBarItem(
         icon: Icon(Icons.history_outlined),
         activeIcon: Icon(Icons.history),
@@ -977,27 +1004,25 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         const SizedBox(height: 24),
-        const Text(
-          'Pengaturan',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
         Card(
-          child: SwitchListTile(
-            title: const Text('Tampilkan Kartu Jadwal Terdekat'),
-            subtitle: const Text('Menampilkan pengingat sesi terdekat di Beranda'),
-            value: _showNearestCard,
-            onChanged: (value) {
-              setState(() => _showNearestCard = value);
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Card(
           child: ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('Tentang Aplikasi'),
-            subtitle: Text('BimbinganKu Lite • Mode UI & Dummy Data'),
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Pengaturan'),
+            subtitle: const Text('Tampilan, notifikasi, dan akun'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SettingsPage(
+                    showNearestCard: _showNearestCard,
+                    onShowNearestCardChanged: (value) {
+                      setState(() => _showNearestCard = value);
+                    },
+                  ),
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(height: 24),
