@@ -6,6 +6,7 @@ import 'chat/chat_list_page.dart';
 import 'chat/chat_room_page.dart';
 import 'create_session_page.dart';
 import 'notifications_page.dart';
+import 'services/api_service.dart';
 import 'session_detail_page.dart';
 import 'settings_page.dart';
 
@@ -1027,7 +1028,9 @@ class _HomePageState extends State<HomePage> {
         ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
-          onPressed: () {
+          onPressed: () async {
+            await ApiService.logout();
+            if (!mounted) return;
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(builder: (_) => const AuthPage()),

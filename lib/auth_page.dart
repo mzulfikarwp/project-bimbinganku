@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'home_page.dart';
+import 'services/api_service.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -19,6 +20,7 @@ class _AuthPageState extends State<AuthPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _loading = false;
 
   @override
   void dispose() {
@@ -29,23 +31,47 @@ class _AuthPageState extends State<AuthPage> {
     super.dispose();
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final rawName = isLoginMode
-        ? _emailController.text.trim().split('@').first
-        : _nameController.text.trim();
-    final displayName = rawName.isEmpty ? 'Pengguna' : rawName;
+    setState(() => _loading = true);
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => HomePage(
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text;
+
+      // Mode daftar: buat akun dulu, lalu langsung login
+      if (!isLoginMode) {
+        await ApiService.register(
+          nama: _nameController.text.trim(),
+          email: email,
+          password: password,
           role: selectedRole,
-          userName: displayName,
+          nimNip: _identityController.text.trim(),
+        );
+      }
+
+      final user = await ApiService.login(email: email, password: password);
+      if (!mounted) return;
+
+      // Role dan nama diambil dari server, bukan dari pilihan chip
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => HomePage(
+            role: user['role'] as String,
+            userName: user['nama'] as String,
+          ),
         ),
-      ),
-    );
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -200,7 +226,9 @@ class _AuthPageState extends State<AuthPage> {
                   controller: _passwordController,
                   obscureText: _obscurePassword,
                   textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _submitForm(),
+                  onFieldSubmitted: (_) {
+                    if (!_loading) _submitForm();
+                  },
                   decoration: InputDecoration(
                     labelText: 'Password',
                     border: const OutlineInputBorder(),
@@ -234,8 +262,14 @@ class _AuthPageState extends State<AuthPage> {
                 SizedBox(
                   height: 48,
                   child: FilledButton(
-                    onPressed: _submitForm,
-                    child: Text(isLoginMode ? 'Masuk' : 'Daftar Akun'),
+                    onPressed: _loading ? null : _submitForm,
+                    child: _loading
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          )
+                        : Text(isLoginMode ? 'Masuk' : 'Daftar Akun'),
                   ),
                 ),
               ],
