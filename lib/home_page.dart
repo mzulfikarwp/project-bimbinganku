@@ -20,6 +20,8 @@ class BimbinganSession {
   String status; // 'menunggu', 'disetujui', 'selesai', 'ditolak', 'dibatalkan'
   final List<String> attachments;
   final List<SessionComment> comments;
+  final int? kapasitas; // hanya untuk slot 'tersedia'
+  final int? terisi; // hanya untuk slot 'tersedia'
 
   BimbinganSession({
     required this.id,
@@ -31,6 +33,8 @@ class BimbinganSession {
     this.isUpcoming = false,
     this.attachments = const [],
     this.comments = const [],
+    this.kapasitas,
+    this.terisi,
   });
 
   /// Membuat sesi dari JSON respons backend (GET/POST /sesi).
@@ -41,10 +45,22 @@ class BimbinganSession {
     final jadwal = DateTime.parse(
       (json['jadwal'] as String).replaceFirst(' ', 'T'),
     );
-    final partner = (json['partner_nama'] as String?) ??
-        (json['status'] == 'tersedia'
-            ? 'Belum dipesan'
-            : (isDosen ? 'Mahasiswa Bimbingan' : 'Dosen'));
+    final kapasitas = (json['kapasitas'] as num?)?.toInt();
+    final terisi = (json['terisi'] as num?)?.toInt();
+
+    String partner;
+    if (json['status'] == 'tersedia') {
+      // Slot: tampilkan jumlah kursi terpakai, misalnya "2/3 mahasiswa"
+      if (kapasitas != null && terisi != null) {
+        partner = '$terisi/$kapasitas mahasiswa';
+        if (terisi >= kapasitas) partner = '$partner (penuh)';
+      } else {
+        partner = 'Belum dipesan';
+      }
+    } else {
+      partner = (json['partner_nama'] as String?) ??
+          (isDosen ? 'Mahasiswa Bimbingan' : 'Dosen');
+    }
 
     return BimbinganSession(
       id: json['id'].toString(),
@@ -53,6 +69,8 @@ class BimbinganSession {
       scheduleText: formatScheduleText(jadwal),
       status: json['status'] as String,
       description: json['deskripsi'] as String,
+      kapasitas: kapasitas,
+      terisi: terisi,
     );
   }
 }

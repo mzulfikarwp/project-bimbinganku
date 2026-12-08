@@ -26,9 +26,11 @@ class _CreateSessionPageState extends State<CreateSessionPage> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
 
-  // Dosen: tanggal + jam slot
+  // Dosen: tanggal + jam slot + kapasitas mahasiswa
+  static const int _maksKapasitas = 20;
   DateTime? _selectedDate;
   TimeOfDay? _selectedTime;
+  int _kapasitas = 1;
 
   // Mahasiswa: dosen dan slot yang dipilih
   int? _selectedLecturerId;
@@ -175,6 +177,7 @@ class _CreateSessionPageState extends State<CreateSessionPage> {
         judul: _titleController.text.trim(),
         deskripsi: _descriptionController.text.trim(),
         jadwal: jadwal,
+        kapasitas: _kapasitas,
       );
       if (!mounted) return;
       Navigator.pop(context, BimbinganSession.fromApi(json, isDosen: true));
@@ -268,7 +271,10 @@ class _CreateSessionPageState extends State<CreateSessionPage> {
               formatScheduleText(slot.jadwal),
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            subtitle: Text(slot.judul),
+            subtitle: Text(
+              '${slot.judul}\nSisa ${slot.sisa} dari ${slot.kapasitas} kursi',
+            ),
+            isThreeLine: true,
           ),
         );
       }).toList(),
@@ -424,6 +430,44 @@ class _CreateSessionPageState extends State<CreateSessionPage> {
                         vertical: 14,
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Kapasitas Mahasiswa',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Berapa mahasiswa yang boleh memesan slot ini. '
+                    'Kamu tetap menyetujui atau menolak tiap pengajuan.',
+                    style: TextStyle(color: Colors.grey[700], fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      IconButton.outlined(
+                        onPressed: _kapasitas > 1
+                            ? () => setState(() => _kapasitas--)
+                            : null,
+                        icon: const Icon(Icons.remove),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          '$_kapasitas mahasiswa',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton.outlined(
+                        onPressed: _kapasitas < _maksKapasitas
+                            ? () => setState(() => _kapasitas++)
+                            : null,
+                        icon: const Icon(Icons.add),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 28),

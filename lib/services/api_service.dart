@@ -26,12 +26,16 @@ class SlotOption {
   final String judul;
   final String deskripsi;
   final DateTime jadwal;
+  final int kapasitas; // jumlah kursi total
+  final int sisa; // kursi yang masih kosong
 
   const SlotOption({
     required this.id,
     required this.judul,
     required this.deskripsi,
     required this.jadwal,
+    this.kapasitas = 1,
+    this.sisa = 1,
   });
 }
 
@@ -122,16 +126,19 @@ class ApiService {
             jadwal: DateTime.parse(
               (e['jadwal'] as String).replaceFirst(' ', 'T'),
             ),
+            kapasitas: (e['kapasitas'] as num?)?.toInt() ?? 1,
+            sisa: (e['sisa'] as num?)?.toInt() ?? 1,
           ),
         )
         .toList();
   }
 
-  /// Dosen: membuat slot (status 'tersedia').
+  /// Dosen: membuat slot (status 'tersedia') untuk [kapasitas] mahasiswa.
   static Future<Map<String, dynamic>> createSlot({
     required String judul,
     required String deskripsi,
     required DateTime jadwal,
+    int kapasitas = 1,
   }) async {
     final data = await _request(
       'POST',
@@ -140,6 +147,7 @@ class ApiService {
         'judul': judul,
         'deskripsi': deskripsi,
         'jadwal': formatJadwal(jadwal),
+        'kapasitas': kapasitas,
       },
     );
     return data['sesi'] as Map<String, dynamic>;
