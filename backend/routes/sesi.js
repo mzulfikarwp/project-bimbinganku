@@ -9,16 +9,23 @@ router.use(verifyToken, requireRole('mahasiswa', 'dosen'));
 
 // ---------- helper ----------
 
+const STATUS_KURSI_TERPAKAI = "'menunggu', 'disetujui', 'selesai'";
+const MAKS_KAPASITAS = 20;
+
+// terisi = jumlah booking aktif pada slot ini (hanya bermakna untuk baris slot)
 const SELECT_SESI = `
   SELECT s.id, s.judul, s.deskripsi, s.jadwal, s.status,
-         s.mahasiswa_id, s.dosen_id,
+         s.mahasiswa_id, s.dosen_id, s.kapasitas, s.slot_id,
+         (SELECT COUNT(*) FROM sesi b
+           WHERE b.slot_id = s.id
+             AND b.status IN (${STATUS_KURSI_TERPAKAI})) AS terisi,
          m.nama AS mahasiswa_nama, d.nama AS dosen_nama
   FROM sesi s
   LEFT JOIN users m ON m.id = s.mahasiswa_id
   JOIN users d ON d.id = s.dosen_id`;
 
 function toResponse(row, role) {
-  return {
+  const respon = {
     id: row.id,
     judul: row.judul,
     deskripsi: row.deskripsi,
@@ -26,9 +33,16 @@ function toResponse(row, role) {
     status: row.status,
     mahasiswa_id: row.mahasiswa_id,
     dosen_id: row.dosen_id,
+    slot_id: row.slot_id,
     // Lawan bicara: dosen melihat nama mahasiswa, mahasiswa melihat nama dosen
     partner_nama: role === 'dosen' ? row.mahasiswa_nama : row.dosen_nama,
   };
+  // Baris slot membawa info kursi
+  if (row.status === 'tersedia') {
+    respon.kapasitas = row.kapasitas;
+    respon.terisi = Number(row.terisi);
+  }
+  return respon;
 }
 
 // Format dari Flutter: 'YYYY-MM-DD HH:mm:ss'. Mengembalikan string yang
@@ -44,19 +58,16 @@ function validasiJadwal(str) {
   return normal;
 }
 
-// Apakah dosen ini sudah punya slot/sesi aktif di waktu yang sama?
-async function adaJadwalSama(dosenId, jadwal, { excludeId } = {}) {
-  let sql = `SELECT id FROM sesi
-             WHERE dosen_id = ? AND jadwal = ?
-               AND status IN ('tersedia', 'menunggu', 'disetujui')`;
-  const params = [dosenId, jadwal];
-
-  if (excludeId) {
-    sql += ' AND id <> ?';
-    params.push(excludeId);
-  }
-
-  const [rows] = await pool.query(sql, params);
+// Apakah dosen ini sudah punya slot/sesi di waktu yang sama?
+// Booking milik sebuah slot (slot_id terisi) tidak dihitung: mereka memang
+// berada di waktu yang sama dengan slotnya.
+async function adaJadwalSama(dosenId, jadwal) {
+  const [rows] = await pool.query(
+    `SELECT id FROM sesi
+     WHERE dosen_id = ? AND jadwal = ? AND slot_id IS NULL
+       AND status IN ('tersedia', 'menunggu', 'disetujui')`,
+    [dosenId, jadwal]
+  );
   return rows.length > 0;
 }
 
@@ -88,16 +99,23 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /sesi  (khusus dosen) -> membuat slot, status 'tersedia'
+// POST /sesi  (khusus dosen) body: { judul, deskripsi, jadwal, kapasitas? }
+// Membuat slot 'tersedia'. Judul + deskripsi hanya label slot.
 router.post('/', requireRole('dosen'), async (req, res) => {
   try {
     const { judul, deskripsi, jadwal } = req.body;
+    const kapasitas = req.body.kapasitas === undefined ? 1 : Number(req.body.kapasitas);
 
     if (!judul || !String(judul).trim()) {
       return res.status(400).json({ message: 'Judul wajib diisi' });
     }
     if (!deskripsi || !String(deskripsi).trim()) {
       return res.status(400).json({ message: 'Deskripsi wajib diisi' });
+    }
+    if (!Number.isInteger(kapasitas) || kapasitas < 1 || kapasitas > MAKS_KAPASITAS) {
+      return res.status(400).json({
+        message: `Kapasitas harus angka 1 sampai ${MAKS_KAPASITAS}`,
+      });
     }
 
     const jadwalFix = validasiJadwal(jadwal);
@@ -114,9 +132,9 @@ router.post('/', requireRole('dosen'), async (req, res) => {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO sesi (judul, deskripsi, mahasiswa_id, dosen_id, jadwal, status)
-       VALUES (?, ?, NULL, ?, ?, 'tersedia')`,
-      [String(judul).trim(), String(deskripsi).trim(), req.user.id, jadwalFix]
+      `INSERT INTO sesi (judul, deskripsi, mahasiswa_id, dosen_id, jadwal, status, kapasitas)
+       VALUES (?, ?, NULL, ?, ?, 'tersedia', ?)`,
+      [String(judul).trim(), String(deskripsi).trim(), req.user.id, jadwalFix, kapasitas]
     );
 
     const [rows] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [
@@ -132,56 +150,92 @@ router.post('/', requireRole('dosen'), async (req, res) => {
 });
 
 // POST /sesi/:id/pesan  (khusus mahasiswa) body: { judul, deskripsi }
-// Mahasiswa memesan slot yang 'tersedia' -> status menjadi 'menunggu'.
+// Membuat booking BARU (status 'menunggu') pada slot. Slot-nya sendiri tidak
+// berubah, jadi beberapa mahasiswa bisa memesan slot yang sama sampai kapasitas
+// penuh. Judul + deskripsi adalah topik bimbingan versi mahasiswa.
 router.post('/:id/pesan', requireRole('mahasiswa'), async (req, res) => {
+  const slotId = Number(req.params.id);
+  const { judul, deskripsi } = req.body;
+
+  if (!Number.isInteger(slotId)) {
+    return res.status(400).json({ message: 'ID slot tidak valid' });
+  }
+  if (!judul || !String(judul).trim()) {
+    return res.status(400).json({ message: 'Judul wajib diisi' });
+  }
+  if (!deskripsi || !String(deskripsi).trim()) {
+    return res.status(400).json({ message: 'Deskripsi wajib diisi' });
+  }
+
+  const conn = await pool.getConnection();
   try {
-    const slotId = Number(req.params.id);
-    const { judul, deskripsi } = req.body;
+    await conn.beginTransaction();
 
-    if (!Number.isInteger(slotId)) {
-      return res.status(400).json({ message: 'ID slot tidak valid' });
+    // Kunci baris slot: kalau beberapa mahasiswa memesan bersamaan, mereka
+    // diproses satu per satu sehingga kapasitas tidak bisa terlewati.
+    const [slots] = await conn.query(
+      `SELECT id, dosen_id, jadwal, kapasitas, (jadwal > NOW()) AS belum_lewat
+       FROM sesi WHERE id = ? AND status = 'tersedia' FOR UPDATE`,
+      [slotId]
+    );
+    const slot = slots[0];
+    if (!slot) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Slot tidak ditemukan' });
     }
-    if (!judul || !String(judul).trim()) {
-      return res.status(400).json({ message: 'Judul wajib diisi' });
-    }
-    if (!deskripsi || !String(deskripsi).trim()) {
-      return res.status(400).json({ message: 'Deskripsi wajib diisi' });
+    if (!slot.belum_lewat) {
+      await conn.rollback();
+      return res.status(409).json({ message: 'Slot ini sudah lewat' });
     }
 
-    // Satu query atomik: kalau dua mahasiswa memesan bersamaan, hanya satu yang
-    // berhasil (WHERE status = 'tersedia'), yang lain mendapat affectedRows = 0.
-    // Catatan: MySQL mengevaluasi SET dari kiri ke kanan, jadi slot_judul dan
-    // slot_deskripsi harus ditulis SEBELUM judul dan deskripsi diganti.
-    const [result] = await pool.query(
-      `UPDATE sesi
-       SET slot_judul = judul,
-           slot_deskripsi = deskripsi,
-           judul = ?,
-           deskripsi = ?,
-           mahasiswa_id = ?,
-           status = 'menunggu'
-       WHERE id = ? AND status = 'tersedia' AND mahasiswa_id IS NULL
-         AND jadwal > NOW()`,
-      [String(judul).trim(), String(deskripsi).trim(), req.user.id, slotId]
+    const [[hitung]] = await conn.query(
+      `SELECT COUNT(*) AS terisi,
+              COALESCE(SUM(mahasiswa_id = ?), 0) AS milikku
+       FROM sesi
+       WHERE slot_id = ? AND status IN (${STATUS_KURSI_TERPAKAI})`,
+      [req.user.id, slotId]
     );
 
-    if (result.affectedRows === 0) {
-      const [cek] = await pool.query('SELECT id FROM sesi WHERE id = ?', [slotId]);
-      if (cek.length === 0) {
-        return res.status(404).json({ message: 'Slot tidak ditemukan' });
-      }
+    if (Number(hitung.milikku) > 0) {
+      await conn.rollback();
       return res
         .status(409)
-        .json({ message: 'Slot sudah diambil mahasiswa lain atau sudah lewat' });
+        .json({ message: 'Kamu sudah memesan slot ini' });
+    }
+    if (Number(hitung.terisi) >= slot.kapasitas) {
+      await conn.rollback();
+      return res
+        .status(409)
+        .json({ message: 'Slot sudah penuh, pilih slot lain' });
     }
 
-    const [rows] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [slotId]);
+    const [result] = await conn.query(
+      `INSERT INTO sesi
+         (judul, deskripsi, mahasiswa_id, dosen_id, jadwal, status, slot_id)
+       VALUES (?, ?, ?, ?, ?, 'menunggu', ?)`,
+      [
+        String(judul).trim(),
+        String(deskripsi).trim(),
+        req.user.id,
+        slot.dosen_id,
+        slot.jadwal,
+        slotId,
+      ]
+    );
+    await conn.commit();
+
+    const [rows] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [
+      result.insertId,
+    ]);
     return res
-      .status(200)
+      .status(201)
       .json({ message: 'Slot dipesan', sesi: toResponse(rows[0], 'mahasiswa') });
   } catch (err) {
+    await conn.rollback().catch(() => {});
     console.error(err);
     return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
+  } finally {
+    conn.release();
   }
 });
 
@@ -221,33 +275,8 @@ router.patch('/:id/status', async (req, res) => {
 
     await pool.query('UPDATE sesi SET status = ? WHERE id = ?', [statusBaru, id]);
 
-    // Pengajuan ditolak dosen, atau dibatalkan mahasiswa: slot asli dibuka lagi
-    // supaya mahasiswa lain bisa memesannya. Sesi yang ditolak/dibatalkan tetap
-    // tersimpan sebagai riwayat.
-    const slotDibukaLagi =
-      sesi.slot_judul !== null &&
-      (statusBaru === 'ditolak' ||
-        (statusBaru === 'dibatalkan' && pemilikMahasiswa));
-
-    if (slotDibukaLagi) {
-      const jadwalMasihAda = new Date(sesi.jadwal.replace(' ', 'T')) > new Date();
-      const bentrok = await adaJadwalSama(sesi.dosen_id, sesi.jadwal, {
-        excludeId: id,
-      });
-
-      if (jadwalMasihAda && !bentrok) {
-        await pool.query(
-          `INSERT INTO sesi (judul, deskripsi, mahasiswa_id, dosen_id, jadwal, status)
-           VALUES (?, ?, NULL, ?, ?, 'tersedia')`,
-          [
-            sesi.slot_judul,
-            sesi.slot_deskripsi || 'Slot tersedia',
-            sesi.dosen_id,
-            sesi.jadwal,
-          ]
-        );
-      }
-    }
+    // Booking yang ditolak/dibatalkan tidak lagi dihitung sebagai kursi terpakai,
+    // jadi kursi di slotnya otomatis kosong lagi (tidak perlu membuat slot baru).
 
     const [hasil] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [id]);
     return res.json({
@@ -260,28 +289,50 @@ router.patch('/:id/status', async (req, res) => {
   }
 });
 
-// DELETE /sesi/:id  (khusus dosen) -> hapus slot yang masih 'tersedia'
+// DELETE /sesi/:id  (khusus dosen) -> hapus slot 'tersedia'.
+// Ditolak kalau masih ada booking aktif (menunggu / disetujui) di slot itu.
 router.delete('/:id', requireRole('dosen'), async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) {
-      return res.status(400).json({ message: 'ID slot tidak valid' });
-    }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    return res.status(400).json({ message: 'ID slot tidak valid' });
+  }
 
-    const [result] = await pool.query(
-      "DELETE FROM sesi WHERE id = ? AND dosen_id = ? AND status = 'tersedia'",
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [slots] = await conn.query(
+      "SELECT id FROM sesi WHERE id = ? AND dosen_id = ? AND status = 'tersedia' FOR UPDATE",
       [id, req.user.id]
     );
+    if (slots.length === 0) {
+      await conn.rollback();
+      return res
+        .status(404)
+        .json({ message: 'Slot tidak ditemukan atau bukan milikmu' });
+    }
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        message: 'Slot tidak ditemukan, bukan milikmu, atau sudah dipesan mahasiswa',
+    const [[aktif]] = await conn.query(
+      "SELECT COUNT(*) AS n FROM sesi WHERE slot_id = ? AND status IN ('menunggu', 'disetujui')",
+      [id]
+    );
+    if (Number(aktif.n) > 0) {
+      await conn.rollback();
+      return res.status(409).json({
+        message:
+          'Masih ada mahasiswa yang memesan slot ini. Tolak atau batalkan pengajuannya dulu.',
       });
     }
+
+    await conn.query('DELETE FROM sesi WHERE id = ?', [id]);
+    await conn.commit();
     return res.json({ message: 'Slot dihapus' });
   } catch (err) {
+    await conn.rollback().catch(() => {});
     console.error(err);
     return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
+  } finally {
+    conn.release();
   }
 });
 

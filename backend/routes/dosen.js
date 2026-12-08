@@ -17,7 +17,9 @@ router.get('/', verifyToken, async (req, res) => {
   }
 });
 
-// GET /dosen/:id/slot  -> slot 'tersedia' milik dosen itu yang belum lewat
+// GET /dosen/:id/slot  -> slot milik dosen itu yang belum lewat dan MASIH ADA
+// kursi kosong. Slot hilang dari daftar hanya kalau sudah penuh, atau kalau
+// mahasiswa yang melihatnya sudah memesan slot itu.
 router.get('/:id/slot', verifyToken, async (req, res) => {
   try {
     const dosenId = Number(req.params.id);
@@ -26,14 +28,33 @@ router.get('/:id/slot', verifyToken, async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      `SELECT id, judul, deskripsi, jadwal
-       FROM sesi
-       WHERE dosen_id = ? AND status = 'tersedia' AND mahasiswa_id IS NULL
-         AND jadwal > NOW()
-       ORDER BY jadwal ASC`,
-      [dosenId]
+      `SELECT * FROM (
+         SELECT s.id, s.judul, s.deskripsi, s.jadwal, s.kapasitas,
+                (SELECT COUNT(*) FROM sesi b
+                  WHERE b.slot_id = s.id
+                    AND b.status IN ('menunggu', 'disetujui', 'selesai')) AS terisi
+         FROM sesi s
+         WHERE s.dosen_id = ? AND s.status = 'tersedia' AND s.jadwal > NOW()
+           AND NOT EXISTS (
+             SELECT 1 FROM sesi x
+             WHERE x.slot_id = s.id AND x.mahasiswa_id = ?
+               AND x.status IN ('menunggu', 'disetujui', 'selesai'))
+       ) t
+       WHERE t.terisi < t.kapasitas
+       ORDER BY t.jadwal ASC`,
+      [dosenId, req.user.id]
     );
-    return res.json({ slot: rows });
+
+    const slot = rows.map((r) => ({
+      id: r.id,
+      judul: r.judul,
+      deskripsi: r.deskripsi,
+      jadwal: r.jadwal,
+      kapasitas: r.kapasitas,
+      terisi: Number(r.terisi),
+      sisa: r.kapasitas - Number(r.terisi),
+    }));
+    return res.json({ slot });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
