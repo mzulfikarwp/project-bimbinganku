@@ -16,7 +16,7 @@ class CalendarEvent {
 }
 
 /// Mengubah teks seperti "Jumat, 27 Nov • 13:30 WIB" atau "15 Nov • 09:00 WIB"
-/// menjadi DateTime. Tahun diasumsikan tahun berjalan.
+/// menjadi DateTime. Tahun dibaca dari teks bila ada, kalau tidak tahun berjalan.
 /// Mengembalikan null kalau formatnya tidak dikenali.
 DateTime? parseScheduleText(String text, {int? year}) {
   const bulan = {
@@ -28,6 +28,7 @@ DateTime? parseScheduleText(String text, {int? year}) {
     'jun': 6,
     'jul': 7,
     'agu': 8,
+    'agt': 8,
     'sep': 9,
     'okt': 10,
     'nov': 11,
@@ -46,7 +47,11 @@ DateTime? parseScheduleText(String text, {int? year}) {
   final h = jam != null ? int.parse(jam.group(1)!) : 0;
   final m = jam != null ? int.parse(jam.group(2)!) : 0;
 
-  return DateTime(year ?? DateTime.now().year, bln, hari, h, m);
+  // Tahun dibaca dari teks bila ada (mis. "11 Des 2026"), kalau tidak pakai tahun berjalan
+  final thn = RegExp(r'(20\d{2})').firstMatch(text);
+  final tahun = year ?? (thn != null ? int.parse(thn.group(1)!) : DateTime.now().year);
+
+  return DateTime(tahun, bln, hari, h, m);
 }
 
 class CalendarPage extends StatefulWidget {
@@ -134,6 +139,8 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Color _statusColor(String status) {
     switch (status) {
+      case 'tersedia':
+        return Colors.teal;
       case 'disetujui':
         return Colors.green;
       case 'menunggu':
@@ -149,6 +156,8 @@ class _CalendarPageState extends State<CalendarPage> {
 
   String _statusLabel(String status) {
     switch (status) {
+      case 'tersedia':
+        return 'Tersedia';
       case 'disetujui':
         return 'Disetujui';
       case 'menunggu':

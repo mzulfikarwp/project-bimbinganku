@@ -9,6 +9,9 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
+  // DATETIME dikembalikan sebagai string 'YYYY-MM-DD HH:mm:ss',
+  // bukan objek Date, supaya jadwal tidak bergeser karena zona waktu.
+  dateStrings: true,
 });
 
 module.exports = pool;

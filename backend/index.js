@@ -4,6 +4,8 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 const authRoutes = require('./routes/auth');
+const dosenRoutes = require('./routes/dosen');
+const sesiRoutes = require('./routes/sesi');
 
 const app = express();
 
@@ -12,6 +14,8 @@ app.use(express.json());
 
 app.get('/', (req, res) => res.json({ pesan: 'API BimbinganKu jalan' }));
 app.use('/auth', authRoutes);
+app.use('/dosen', dosenRoutes);
+app.use('/sesi', sesiRoutes);
 
 const PORT = process.env.PORT || 3000;
 

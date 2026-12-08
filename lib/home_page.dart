@@ -32,6 +32,43 @@ class BimbinganSession {
     this.attachments = const [],
     this.comments = const [],
   });
+
+  /// Membuat sesi dari JSON respons backend (GET/POST /sesi).
+  factory BimbinganSession.fromApi(
+    Map<String, dynamic> json, {
+    required bool isDosen,
+  }) {
+    final jadwal = DateTime.parse(
+      (json['jadwal'] as String).replaceFirst(' ', 'T'),
+    );
+    final partner = (json['partner_nama'] as String?) ??
+        (json['status'] == 'tersedia'
+            ? 'Belum dipesan'
+            : (isDosen ? 'Mahasiswa Bimbingan' : 'Dosen'));
+
+    return BimbinganSession(
+      id: json['id'].toString(),
+      title: json['judul'] as String,
+      partnerName: partner,
+      scheduleText: formatScheduleText(jadwal),
+      status: json['status'] as String,
+      description: json['deskripsi'] as String,
+    );
+  }
+}
+
+/// Contoh hasil: "Jum, 11 Des 2026 • 10:00 WIB"
+/// (format ini juga dibaca oleh parseScheduleText di calendar_page.dart)
+String formatScheduleText(DateTime d) {
+  const hari = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  const bulan = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
+  final jam = d.hour.toString().padLeft(2, '0');
+  final menit = d.minute.toString().padLeft(2, '0');
+  return '${hari[d.weekday - 1]}, ${d.day} ${bulan[d.month - 1]} ${d.year} '
+      '• $jam:$menit WIB';
 }
 
 class MenteeStudent {
@@ -70,15 +107,11 @@ class _HomePageState extends State<HomePage> {
   String _identityInfo = '';
   bool _showNearestCard = true;
 
-  late List<BimbinganSession> _sessions;
+  List<BimbinganSession> _sessions = [];
+  bool _loadingSessions = true;
+  String? _sessionsError;
   late List<MenteeStudent> _mentees;
   late List<AppNotificationItem> _notifications;
-
-  final List<String> _lecturerOptions = const [
-    'Bu Maya',
-    'Pak Budi',
-    'Pak Andi',
-  ];
 
   bool get _isDosen => widget.role.toLowerCase() == 'dosen';
 
@@ -87,9 +120,9 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _currentName = widget.userName;
     _identityInfo = _isDosen ? 'NIP: 198805122015042001' : 'NIM: 2210511045';
-    _sessions = _isDosen ? _dummyDosenSessions() : _dummyMahasiswaSessions();
     _mentees = _dummyMentees();
     _notifications = _dummyNotifications();
+    _loadSessions();
   }
 
   List<AppNotificationItem> _dummyNotifications() {
@@ -165,142 +198,15 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
-  List<BimbinganSession> _dummyMahasiswaSessions() {
-    return [
-      BimbinganSession(
-        id: '1',
-        title: 'Revisi Bab 2 - Skripsi',
-        partnerName: 'Bu Maya',
-        scheduleText: 'Jumat, 27 Nov • 13:30 WIB',
-        status: 'disetujui',
-        isUpcoming: true,
-        description:
-            'Membahas perbaikan alur landasan teori, keterkaitan penelitian terdahulu, dan penyelarasan kerangka pemikiran.',
-        attachments: ['Draf_Bab2_Revisi1.pdf'],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Perbaiki alur landasan teori dan tambahkan referensi terbaru.',
-          ),
-          SessionComment(
-            authorName: 'Raka Pratama',
-            authorRole: 'Mahasiswa',
-            message: 'Siap Bu, draf revisi sudah saya lampirkan.',
-          ),
-        ],
-      ),
-      BimbinganSession(
-        id: '2',
-        title: 'Konsultasi Metodologi',
-        partnerName: 'Bu Maya',
-        scheduleText: 'Senin, 30 Nov • 10:00 WIB',
-        status: 'menunggu',
-        description:
-            'Diskusi rencana pengujian MVP aplikasi BimbinganKu dan pembagian tahapan pengembangan.',
-        attachments: [],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Siapkan rancangan alur pengujian sistem.',
-          ),
-        ],
-      ),
-      BimbinganSession(
-        id: '3',
-        title: 'Bimbingan Awal Topik',
-        partnerName: 'Bu Maya',
-        scheduleText: '15 Nov • 09:00 WIB',
-        status: 'selesai',
-        description:
-            'Penyamaan persepsi ruang lingkup proyek capstone dan target MVP.',
-        attachments: ['Proposal_Singkat.pdf'],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Topik disetujui, lanjutkan penyusunan Bab 1 dan Bab 2.',
-          ),
-        ],
-      ),
-      BimbinganSession(
-        id: '4',
-        title: 'Diskusi Rumusan Masalah',
-        partnerName: 'Bu Maya',
-        scheduleText: '08 Nov • 11:00 WIB',
-        status: 'selesai',
-        description:
-            'Menajamkan rumusan masalah agar sesuai dengan cakupan bimbingan mahasiswa dan dosen.',
-        attachments: [],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Rumusan masalah dipersempit agar fokus ke MVP.',
-          ),
-        ],
-      ),
-    ];
-  }
-
-  List<BimbinganSession> _dummyDosenSessions() {
-    return [
-      BimbinganSession(
-        id: '1',
-        title: 'Revisi Bab 2 - Skripsi',
-        partnerName: 'Raka Pratama',
-        scheduleText: 'Jumat, 27 Nov • 13:30 WIB',
-        status: 'disetujui',
-        isUpcoming: true,
-        description:
-            'Review perbaikan landasan teori dan kesiapan struktur bab berikutnya.',
-        attachments: ['Draf_Bab2_Raka.pdf'],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Cek ulang konsistensi tabel dan diagram alur.',
-          ),
-        ],
-      ),
-      BimbinganSession(
-        id: '2',
-        title: 'Konsultasi Bab 3',
-        partnerName: 'Citra Dewi',
-        scheduleText: 'Senin, 30 Nov • 10:00 WIB',
-        status: 'menunggu',
-        description:
-            'Pemeriksaan rancangan arsitektur sistem dan perancangan tabel basis data.',
-        attachments: [],
-        comments: [],
-      ),
-      BimbinganSession(
-        id: '3',
-        title: 'Review Progres Kode',
-        partnerName: 'Raka Pratama',
-        scheduleText: '14 Nov • 14:00 WIB',
-        status: 'selesai',
-        description:
-            'Evaluasi progres antarmuka awal aplikasi dan alur navigasi.',
-        attachments: [],
-        comments: [
-          SessionComment(
-            authorName: 'Bu Maya',
-            authorRole: 'Dosen',
-            message: 'Struktur halaman auth dan beranda sudah berjalan baik.',
-          ),
-        ],
-      ),
-    ];
-  }
-
   List<BimbinganSession> get _filteredSessions {
     if (_selectedFilter == 'selesai') {
       return _sessions.where((s) => s.status == 'selesai').toList();
     }
     return _sessions
-        .where((s) => s.status == 'menunggu' || s.status == 'disetujui')
+        .where((s) =>
+            s.status == 'tersedia' ||
+            s.status == 'menunggu' ||
+            s.status == 'disetujui')
         .toList();
   }
 
@@ -380,7 +286,40 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _updateSessionStatus(String id, String newStatus) {
+  Future<void> _loadSessions() async {
+    setState(() {
+      _loadingSessions = true;
+      _sessionsError = null;
+    });
+
+    try {
+      final list = await ApiService.getSesi();
+      if (!mounted) return;
+      setState(() {
+        _sessions = list
+            .map((j) => BimbinganSession.fromApi(j, isDosen: _isDosen))
+            .toList();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _sessionsError = e.message);
+    } finally {
+      if (mounted) setState(() => _loadingSessions = false);
+    }
+  }
+
+  Future<void> _updateSessionStatus(String id, String newStatus) async {
+    try {
+      await ApiService.updateSesiStatus(id, newStatus);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      return;
+    }
+    if (!mounted) return;
+
     BimbinganSession? target;
     setState(() {
       final index = _sessions.indexWhere((s) => s.id == id);
@@ -409,16 +348,80 @@ class _HomePageState extends State<HomePage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Status sesi diubah menjadi "$newStatus"')),
     );
+
+    // Saat pengajuan ditolak atau dibatalkan, backend membuka lagi slotnya
+    // sebagai baris baru, jadi daftar dimuat ulang agar slot itu muncul.
+    if (newStatus == 'ditolak' || newStatus == 'dibatalkan') {
+      await _loadSessions();
+    }
+  }
+
+  Future<void> _deleteSlot(BimbinganSession session) async {
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus slot?'),
+        content: Text('Slot "${session.title}" (${session.scheduleText}) akan dihapus.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (yakin != true) return;
+
+    try {
+      await ApiService.deleteSlot(session.id);
+      if (!mounted) return;
+      setState(() => _sessions.removeWhere((s) => s.id == session.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Slot dihapus')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      // Mungkin slot baru saja dipesan mahasiswa: sinkronkan ulang
+      _loadSessions();
+    }
   }
 
   Future<void> _openCreateSessionPage() async {
+    // Mahasiswa memilih dosen dari daftar akun dosen di database
+    var dosenOptions = <DosenOption>[];
+    if (!_isDosen) {
+      try {
+        dosenOptions = await ApiService.getDosenList();
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+        return;
+      }
+      if (!mounted) return;
+      if (dosenOptions.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Belum ada akun dosen yang terdaftar.')),
+        );
+        return;
+      }
+    }
+
     final createdSession = await Navigator.push<BimbinganSession>(
       context,
       MaterialPageRoute(
         builder: (_) => CreateSessionPage(
           isDosen: _isDosen,
           currentUserName: _currentName,
-          lecturerOptions: _lecturerOptions,
+          lecturerOptions: dosenOptions,
         ),
       ),
     );
@@ -596,9 +599,25 @@ class _HomePageState extends State<HomePage> {
     final upcoming = _nearestSession;
     final items = _filteredSessions;
 
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: _loadSessions,
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: [
+        if (_loadingSessions) const LinearProgressIndicator(),
+        if (_sessionsError != null)
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: ListTile(
+              leading: const Icon(Icons.error_outline),
+              title: Text(_sessionsError!),
+              trailing: TextButton(
+                onPressed: _loadSessions,
+                child: const Text('Coba lagi'),
+              ),
+            ),
+          ),
         Text(
           'Halo, $_currentName (${_isDosen ? 'Dosen' : 'Mahasiswa'})',
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
@@ -607,7 +626,7 @@ class _HomePageState extends State<HomePage> {
         Text(
           _isDosen
               ? '${_mentees.length} Mahasiswa Bimbingan aktif'
-              : 'Dosen Pembimbing: Bu Maya',
+              : 'Pilih slot bimbingan dari dosen pilihanmu',
           style: TextStyle(color: Colors.grey[700]),
         ),
         const SizedBox(height: 16),
@@ -719,6 +738,7 @@ class _HomePageState extends State<HomePage> {
         else
           ...items.map(_buildSessionCard),
       ],
+      ),
     );
   }
 
@@ -852,7 +872,11 @@ class _HomePageState extends State<HomePage> {
     Color badgeText = Colors.blue.shade800;
     String statusLabel = 'Disetujui';
 
-    if (session.status == 'menunggu') {
+    if (session.status == 'tersedia') {
+      badgeBg = Colors.teal.shade50;
+      badgeText = Colors.teal.shade800;
+      statusLabel = 'Tersedia';
+    } else if (session.status == 'menunggu') {
       badgeBg = Colors.orange.shade50;
       badgeText = Colors.orange.shade800;
       statusLabel = 'Menunggu';
@@ -930,6 +954,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildCardActionButtons(BimbinganSession session) {
+    if (session.status == 'tersedia') {
+      return TextButton(
+        onPressed: () => _deleteSlot(session),
+        child: const Text('Hapus Slot', style: TextStyle(color: Colors.red)),
+      );
+    }
+
     if (session.status == 'selesai' ||
         session.status == 'ditolak' ||
         session.status == 'dibatalkan') {

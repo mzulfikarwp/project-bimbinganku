@@ -12,18 +12,45 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Pilihan dosen untuk dropdown di halaman booking.
+class DosenOption {
+  final int id;
+  final String nama;
+
+  const DosenOption({required this.id, required this.nama});
+}
+
+/// Slot tersedia milik dosen yang bisa dipesan mahasiswa.
+class SlotOption {
+  final int id;
+  final String judul;
+  final String deskripsi;
+  final DateTime jadwal;
+
+  const SlotOption({
+    required this.id,
+    required this.judul,
+    required this.deskripsi,
+    required this.jadwal,
+  });
+}
+
 class ApiService {
   // Emulator Android : http://10.0.2.2:3000
   // HP asli          : http://IP-LAPTOP:3000 (contoh http://192.168.1.10:3000)
   //                    HP dan laptop harus satu Wi-Fi.
+  // Chrome           : http://localhost:3000
   static const String baseUrl = 'http://localhost:3000';
 
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'token';
+  static const _timeout = Duration(seconds: 10);
 
   static Future<String?> getToken() => _storage.read(key: _tokenKey);
 
   static Future<void> logout() => _storage.delete(key: _tokenKey);
+
+  // ---------- Auth ----------
 
   /// Login. Menyimpan token dan mengembalikan data user:
   /// { id, nama, email, role, nim_nip }
@@ -31,10 +58,12 @@ class ApiService {
     required String email,
     required String password,
   }) async {
-    final data = await _post('/auth/login', {
-      'email': email,
-      'password': password,
-    });
+    final data = await _request(
+      'POST',
+      '/auth/login',
+      body: {'email': email, 'password': password},
+      auth: false,
+    );
     await _storage.write(key: _tokenKey, value: data['token'] as String);
     return data['user'] as Map<String, dynamic>;
   }
@@ -46,27 +75,154 @@ class ApiService {
     required String role,
     String? nimNip,
   }) async {
-    await _post('/auth/register', {
-      'nama': nama,
-      'email': email,
-      'password': password,
-      'role': role,
-      'nim_nip': nimNip,
-    });
+    await _request(
+      'POST',
+      '/auth/register',
+      body: {
+        'nama': nama,
+        'email': email,
+        'password': password,
+        'role': role,
+        'nim_nip': nimNip,
+      },
+      auth: false,
+    );
   }
 
-  static Future<Map<String, dynamic>> _post(
-    String path,
-    Map<String, dynamic> body,
+  // ---------- Dosen ----------
+
+  static Future<List<DosenOption>> getDosenList() async {
+    final data = await _request('GET', '/dosen');
+    return (data['dosen'] as List)
+        .map(
+          (e) => DosenOption(
+            id: e['id'] as int,
+            nama: e['nama'] as String,
+          ),
+        )
+        .toList();
+  }
+
+  // ---------- Sesi ----------
+
+  static Future<List<Map<String, dynamic>>> getSesi() async {
+    final data = await _request('GET', '/sesi');
+    return (data['sesi'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Slot tersedia milik satu dosen (yang belum dipesan dan belum lewat).
+  static Future<List<SlotOption>> getSlotDosen(int dosenId) async {
+    final data = await _request('GET', '/dosen/$dosenId/slot');
+    return (data['slot'] as List)
+        .map(
+          (e) => SlotOption(
+            id: e['id'] as int,
+            judul: e['judul'] as String,
+            deskripsi: e['deskripsi'] as String,
+            jadwal: DateTime.parse(
+              (e['jadwal'] as String).replaceFirst(' ', 'T'),
+            ),
+          ),
+        )
+        .toList();
+  }
+
+  /// Dosen: membuat slot (status 'tersedia').
+  static Future<Map<String, dynamic>> createSlot({
+    required String judul,
+    required String deskripsi,
+    required DateTime jadwal,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/sesi',
+      body: {
+        'judul': judul,
+        'deskripsi': deskripsi,
+        'jadwal': formatJadwal(jadwal),
+      },
+    );
+    return data['sesi'] as Map<String, dynamic>;
+  }
+
+  /// Mahasiswa: memesan slot, topik bimbingan diisi di [judul] dan [deskripsi].
+  static Future<Map<String, dynamic>> pesanSlot({
+    required int slotId,
+    required String judul,
+    required String deskripsi,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/sesi/$slotId/pesan',
+      body: {'judul': judul, 'deskripsi': deskripsi},
+    );
+    return data['sesi'] as Map<String, dynamic>;
+  }
+
+  /// Dosen: menghapus slot yang masih tersedia.
+  static Future<void> deleteSlot(String id) async {
+    await _request('DELETE', '/sesi/$id');
+  }
+
+  static Future<Map<String, dynamic>> updateSesiStatus(
+    String id,
+    String status,
   ) async {
+    final data = await _request(
+      'PATCH',
+      '/sesi/$id/status',
+      body: {'status': status},
+    );
+    return data['sesi'] as Map<String, dynamic>;
+  }
+
+  /// DateTime lokal -> 'YYYY-MM-DD HH:mm:ss' (format yang dibaca backend).
+  static String formatJadwal(DateTime d) {
+    String dua(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${dua(d.month)}-${dua(d.day)} '
+        '${dua(d.hour)}:${dua(d.minute)}:00';
+  }
+
+  // ---------- Inti request ----------
+
+  static Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool auth = true,
+  }) async {
     try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl$path'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 10));
+      final uri = Uri.parse('$baseUrl$path');
+      final headers = <String, String>{'Content-Type': 'application/json'};
+
+      if (auth) {
+        final token = await getToken();
+        if (token != null) headers['Authorization'] = 'Bearer $token';
+      }
+
+      final encoded = body == null ? null : jsonEncode(body);
+      final http.Response res;
+
+      switch (method) {
+        case 'GET':
+          res = await http.get(uri, headers: headers).timeout(_timeout);
+          break;
+        case 'POST':
+          res = await http
+              .post(uri, headers: headers, body: encoded)
+              .timeout(_timeout);
+          break;
+        case 'DELETE':
+          res = await http.delete(uri, headers: headers).timeout(_timeout);
+          break;
+        case 'PATCH':
+          res = await http
+              .patch(uri, headers: headers, body: encoded)
+              .timeout(_timeout);
+          break;
+        default:
+          throw ApiException('Method tidak didukung: $method');
+      }
 
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
 
