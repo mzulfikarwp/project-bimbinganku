@@ -1,11 +1,16 @@
 const express = require('express');
 const pool = require('../config/db');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { cariSesiMilikku, STATUS_BOLEH_MENULIS } = require('../helpers/aksesSesi');
+const lampiranRoutes = require('./lampiran');
 
 const router = express.Router();
 
 // Semua endpoint sesi butuh login sebagai mahasiswa atau dosen
 router.use(verifyToken, requireRole('mahasiswa', 'dosen'));
+
+// Lampiran file per booking: /sesi/:id/lampiran/...
+router.use('/:id/lampiran', lampiranRoutes);
 
 // ---------- helper ----------
 
@@ -333,6 +338,81 @@ router.delete('/:id', requireRole('dosen'), async (req, res) => {
     return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
   } finally {
     conn.release();
+  }
+});
+
+// ---------- Catatan bimbingan (pribadi per booking) ----------
+
+const MAKS_PANJANG_CATATAN = 2000;
+const SELECT_CATATAN = `
+  SELECT c.id, c.sesi_id, c.penulis_id, c.isi, c.created_at,
+         u.nama AS penulis_nama, u.role AS penulis_role
+  FROM catatan c
+  JOIN users u ON u.id = c.penulis_id`;
+
+// GET /sesi/:id/catatan -> daftar catatan sesi ini (lama -> baru)
+router.get('/:id/catatan', async (req, res) => {
+  try {
+    const sesiId = Number(req.params.id);
+    if (!Number.isInteger(sesiId)) {
+      return res.status(400).json({ message: 'ID sesi tidak valid' });
+    }
+
+    const sesi = await cariSesiMilikku(sesiId, req.user);
+    if (!sesi) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan' });
+    }
+
+    const [rows] = await pool.query(
+      `${SELECT_CATATAN} WHERE c.sesi_id = ? ORDER BY c.created_at ASC, c.id ASC`,
+      [sesiId]
+    );
+    return res.json({ catatan: rows });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
+  }
+});
+
+// POST /sesi/:id/catatan  body: { isi } -> tambah catatan (dosen / mahasiswa)
+router.post('/:id/catatan', async (req, res) => {
+  try {
+    const sesiId = Number(req.params.id);
+    const isi = String(req.body.isi ?? '').trim();
+
+    if (!Number.isInteger(sesiId)) {
+      return res.status(400).json({ message: 'ID sesi tidak valid' });
+    }
+    if (!isi) {
+      return res.status(400).json({ message: 'Isi catatan wajib diisi' });
+    }
+    if (isi.length > MAKS_PANJANG_CATATAN) {
+      return res.status(400).json({
+        message: `Catatan maksimal ${MAKS_PANJANG_CATATAN} karakter`,
+      });
+    }
+
+    const sesi = await cariSesiMilikku(sesiId, req.user);
+    if (!sesi) {
+      return res.status(404).json({ message: 'Sesi tidak ditemukan' });
+    }
+    if (!STATUS_BOLEH_MENULIS.includes(sesi.status)) {
+      return res.status(409).json({
+        message: 'Catatan hanya bisa ditulis pada sesi yang sudah disetujui atau selesai',
+      });
+    }
+
+    const [result] = await pool.query(
+      'INSERT INTO catatan (sesi_id, penulis_id, isi) VALUES (?, ?, ?)',
+      [sesiId, req.user.id, isi]
+    );
+    const [rows] = await pool.query(`${SELECT_CATATAN} WHERE c.id = ?`, [
+      result.insertId,
+    ]);
+    return res.status(201).json({ catatan: rows[0] });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
   }
 });
 

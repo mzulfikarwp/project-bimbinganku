@@ -22,6 +22,7 @@ class BimbinganSession {
   final List<SessionComment> comments;
   final int? kapasitas; // hanya untuk slot 'tersedia'
   final int? terisi; // hanya untuk slot 'tersedia'
+  final String? slotId; // booking: id slot induknya (null = bukan booking slot)
 
   BimbinganSession({
     required this.id,
@@ -35,6 +36,7 @@ class BimbinganSession {
     this.comments = const [],
     this.kapasitas,
     this.terisi,
+    this.slotId,
   });
 
   /// Membuat sesi dari JSON respons backend (GET/POST /sesi).
@@ -71,6 +73,7 @@ class BimbinganSession {
       description: json['deskripsi'] as String,
       kapasitas: kapasitas,
       terisi: terisi,
+      slotId: json['slot_id']?.toString(),
     );
   }
 }
@@ -256,6 +259,7 @@ class _HomePageState extends State<HomePage> {
       context,
       MaterialPageRoute(
         builder: (_) => SessionDetailPage(
+          sesiId: session.id,
           title: session.title,
           partnerName: session.partnerName,
           scheduleText: session.scheduleText,
@@ -754,7 +758,9 @@ class _HomePageState extends State<HomePage> {
             ),
           )
         else
-          ...items.map(_buildSessionCard),
+          ...(_isDosen && _selectedFilter == 'proses'
+              ? _buildGroupedItems(items)
+              : items.map(_buildSessionCard).toList()),
       ],
       ),
     );
@@ -881,6 +887,187 @@ class _HomePageState extends State<HomePage> {
       child: Text(
         label,
         style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  /// Dosen: booking milik sebuah slot ditampilkan DI DALAM kartu slotnya,
+  /// bukan sebagai kartu terpisah. Booking tanpa slot induk (data lama, atau
+  /// slotnya sudah dihapus) tetap tampil sebagai kartu biasa.
+  List<Widget> _buildGroupedItems(List<BimbinganSession> items) {
+    final slotIds =
+        items.where((s) => s.status == 'tersedia').map((s) => s.id).toSet();
+    final widgets = <Widget>[];
+
+    for (final s in items) {
+      if (s.status == 'tersedia') {
+        widgets.add(_buildSlotGroupCard(s));
+      } else if (s.slotId != null && slotIds.contains(s.slotId)) {
+        continue; // sudah tampil di dalam kartu slot
+      } else {
+        widgets.add(_buildSessionCard(s));
+      }
+    }
+    return widgets;
+  }
+
+  Widget _buildSlotGroupCard(BimbinganSession slot) {
+    // Dihitung dari data lokal, jadi angkanya langsung berubah setelah
+    // dosen menyetujui / menolak tanpa perlu memuat ulang.
+    final bookings = _sessions
+        .where((b) =>
+            b.slotId == slot.id &&
+            (b.status == 'menunggu' || b.status == 'disetujui'))
+        .toList();
+    final terisi = _sessions
+        .where((b) =>
+            b.slotId == slot.id &&
+            (b.status == 'menunggu' ||
+                b.status == 'disetujui' ||
+                b.status == 'selesai'))
+        .length;
+    final kapasitas = slot.kapasitas ?? 1;
+    final menunggu = bookings.where((b) => b.status == 'menunggu').length;
+    final labelKursi = terisi >= kapasitas
+        ? 'Terisi $terisi/$kapasitas (penuh)'
+        : 'Terisi $terisi/$kapasitas';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: PageStorageKey('slot-${slot.id}'),
+        initiallyExpanded: menunggu > 0,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        title: Text(
+          slot.title,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                slot.scheduleText,
+                style: TextStyle(color: Colors.grey[700], fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _buildSummaryPill(
+                    label: labelKursi,
+                    bgColor: Colors.teal.shade50,
+                    textColor: Colors.teal.shade800,
+                  ),
+                  if (menunggu > 0)
+                    _buildSummaryPill(
+                      label: '$menunggu menunggu',
+                      bgColor: Colors.orange.shade50,
+                      textColor: Colors.orange.shade800,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        children: [
+          if (bookings.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Belum ada mahasiswa yang memesan.'),
+              ),
+            )
+          else
+            ...bookings.map(_buildSlotBookingRow),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => _deleteSlot(slot),
+              child: const Text(
+                'Hapus Slot',
+                style: TextStyle(color: Colors.red),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Satu mahasiswa di dalam kartu slot, lengkap dengan tombol Tolak / Setujui.
+  Widget _buildSlotBookingRow(BimbinganSession b) {
+    final menunggu = b.status == 'menunggu';
+    final badgeBg = menunggu ? Colors.orange.shade50 : Colors.blue.shade50;
+    final badgeText = menunggu ? Colors.orange.shade800 : Colors.blue.shade800;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => _openSessionDetail(b),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Theme.of(context)
+              .colorScheme
+              .surfaceContainerHighest
+              .withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Theme.of(context).dividerColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    b.partnerName,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    menunggu ? 'Menunggu' : 'Disetujui',
+                    style: TextStyle(
+                      color: badgeText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(b.title, style: const TextStyle(fontSize: 14)),
+            if (b.description.trim().isNotEmpty)
+              Text(
+                b.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.grey[700], fontSize: 12),
+              ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: _buildCardActionButtons(b),
+            ),
+          ],
+        ),
       ),
     );
   }

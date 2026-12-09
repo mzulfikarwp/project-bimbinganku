@@ -6,6 +6,7 @@ const pool = require('./config/db');
 const authRoutes = require('./routes/auth');
 const dosenRoutes = require('./routes/dosen');
 const sesiRoutes = require('./routes/sesi');
+const unduhRoutes = require('./routes/unduh');
 
 const app = express();
 
@@ -16,6 +17,7 @@ app.get('/', (req, res) => res.json({ pesan: 'API BimbinganKu jalan' }));
 app.use('/auth', authRoutes);
 app.use('/dosen', dosenRoutes);
 app.use('/sesi', sesiRoutes);
+app.use('/unduh', unduhRoutes); // tautan unduhan lampiran (token berumur 2 menit)
 
 const PORT = process.env.PORT || 3000;
 

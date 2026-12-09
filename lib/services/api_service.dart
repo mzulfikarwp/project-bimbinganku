@@ -49,6 +49,7 @@ class ApiService {
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'token';
   static const _timeout = Duration(seconds: 10);
+  static const _uploadTimeout = Duration(seconds: 60);
 
   static Future<String?> getToken() => _storage.read(key: _tokenKey);
 
@@ -168,6 +169,86 @@ class ApiService {
   }
 
   /// Dosen: menghapus slot yang masih tersedia.
+  /// Catatan pribadi sebuah sesi (hanya dosen + mahasiswa pemilik booking).
+  static Future<List<Map<String, dynamic>>> getCatatan(String sesiId) async {
+    final data = await _request('GET', '/sesi/$sesiId/catatan');
+    return (data['catatan'] as List).cast<Map<String, dynamic>>();
+  }
+
+  static Future<Map<String, dynamic>> addCatatan(
+    String sesiId,
+    String isi,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/sesi/$sesiId/catatan',
+      body: {'isi': isi},
+    );
+    return data['catatan'] as Map<String, dynamic>;
+  }
+
+  // ---------- Lampiran (file pribadi per booking) ----------
+
+  static Future<List<Map<String, dynamic>>> getLampiran(String sesiId) async {
+    final data = await _request('GET', '/sesi/$sesiId/lampiran');
+    return (data['lampiran'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Upload satu file (multipart, field 'file'). Tipe dan ukuran dicek server.
+  static Future<Map<String, dynamic>> uploadLampiran(
+    String sesiId, {
+    required String namaFile,
+    required List<int> bytes,
+  }) async {
+    try {
+      final token = await getToken();
+      final req = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/sesi/$sesiId/lampiran'),
+      );
+      if (token != null) req.headers['Authorization'] = 'Bearer $token';
+      req.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: namaFile),
+      );
+
+      final streamed = await req.send().timeout(_uploadTimeout);
+      final res = await http.Response.fromStream(streamed);
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return decoded['lampiran'] as Map<String, dynamic>;
+      }
+      throw ApiException(
+        decoded['message']?.toString() ??
+            'Gagal mengunggah (${res.statusCode})',
+      );
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw ApiException('Upload terlalu lama. Coba lagi.');
+    } catch (_) {
+      throw ApiException(
+        'Tidak bisa terhubung ke server. Pastikan backend menyala dan alamat API benar.',
+      );
+    }
+  }
+
+  static Future<void> deleteLampiran(String sesiId, String lampiranId) async {
+    await _request('DELETE', '/sesi/$sesiId/lampiran/$lampiranId');
+  }
+
+  /// Minta tautan unduhan berumur 2 menit, lalu dibuka di browser.
+  static Future<String> buatTautanUnduh(
+    String sesiId,
+    String lampiranId,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/sesi/$sesiId/lampiran/$lampiranId/tautan',
+    );
+    return data['url'] as String;
+  }
+
   static Future<void> deleteSlot(String id) async {
     await _request('DELETE', '/sesi/$id');
   }
