@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'services/api_service.dart';
+
 /// Mode tema aplikasi. Didengarkan oleh MaterialApp di main.dart.
 final ValueNotifier<ThemeMode> themeModeNotifier =
     ValueNotifier<ThemeMode>(ThemeMode.light);
@@ -36,62 +38,106 @@ class _SettingsPageState extends State<SettingsPage> {
     final konfirmasiCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
+    bool menyimpan = false;
+    String? errorServer; // mis. "Password lama salah"
+
     final berhasil = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Ubah Password'),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: lamaCtrl,
-                    obscureText: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Password lama'),
-                    validator: (v) => (v == null || v.isEmpty)
-                        ? 'Password lama wajib diisi'
-                        : null,
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> simpan() async {
+              if (!formKey.currentState!.validate()) return;
+
+              setDialogState(() {
+                menyimpan = true;
+                errorServer = null;
+              });
+              try {
+                await ApiService.ubahPassword(
+                  passwordLama: lamaCtrl.text,
+                  passwordBaru: baruCtrl.text,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+              } on ApiException catch (e) {
+                // Dialog tetap terbuka supaya pengguna bisa memperbaiki isiannya
+                setDialogState(() {
+                  menyimpan = false;
+                  errorServer = e.message;
+                });
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Ubah Password'),
+              content: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFormField(
+                        controller: lamaCtrl,
+                        obscureText: true,
+                        enabled: !menyimpan,
+                        decoration:
+                            const InputDecoration(labelText: 'Password lama'),
+                        validator: (v) => (v == null || v.isEmpty)
+                            ? 'Password lama wajib diisi'
+                            : null,
+                      ),
+                      TextFormField(
+                        controller: baruCtrl,
+                        obscureText: true,
+                        enabled: !menyimpan,
+                        decoration:
+                            const InputDecoration(labelText: 'Password baru'),
+                        validator: (v) => (v == null || v.length < 6)
+                            ? 'Minimal 6 karakter'
+                            : null,
+                      ),
+                      TextFormField(
+                        controller: konfirmasiCtrl,
+                        obscureText: true,
+                        enabled: !menyimpan,
+                        decoration: const InputDecoration(
+                            labelText: 'Konfirmasi password baru'),
+                        validator: (v) => v != baruCtrl.text
+                            ? 'Konfirmasi tidak sama'
+                            : null,
+                      ),
+                      if (errorServer != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                            errorServer!,
+                            style: const TextStyle(color: Colors.red),
+                          ),
+                        ),
+                    ],
                   ),
-                  TextFormField(
-                    controller: baruCtrl,
-                    obscureText: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Password baru'),
-                    validator: (v) => (v == null || v.length < 6)
-                        ? 'Minimal 6 karakter'
-                        : null,
-                  ),
-                  TextFormField(
-                    controller: konfirmasiCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Konfirmasi password baru'),
-                    validator: (v) => v != baruCtrl.text
-                        ? 'Konfirmasi tidak sama'
-                        : null,
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
+              actions: [
+                TextButton(
+                  onPressed:
+                      menyimpan ? null : () => Navigator.pop(dialogContext, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: menyimpan ? null : simpan,
+                  child: menyimpan
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Simpan'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -102,7 +148,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (berhasil == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password berhasil diubah (dummy)')),
+        const SnackBar(content: Text('Password berhasil diubah')),
       );
     }
   }

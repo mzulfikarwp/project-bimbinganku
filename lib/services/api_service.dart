@@ -94,7 +94,52 @@ class ApiService {
     );
   }
 
+  // ---------- Profil ----------
+
+  /// Data akun yang sedang login: { id, nama, email, role, nim_nip }
+  static Future<Map<String, dynamic>> getMe() async {
+    final data = await _request('GET', '/auth/me');
+    return data['user'] as Map<String, dynamic>;
+  }
+
+  /// Ubah nama dan NIM/NIP. Email tidak bisa diubah.
+  /// Server menerbitkan token baru (nama ikut di dalam token), disimpan di sini.
+  static Future<Map<String, dynamic>> updateProfil({
+    required String nama,
+    required String nimNip,
+  }) async {
+    final data = await _request(
+      'PATCH',
+      '/auth/me',
+      body: {'nama': nama, 'nim_nip': nimNip},
+    );
+    final token = data['token'] as String?;
+    if (token != null) {
+      await _storage.write(key: _tokenKey, value: token);
+    }
+    return data['user'] as Map<String, dynamic>;
+  }
+
   // ---------- Dosen ----------
+
+  /// Dosen: daftar mahasiswa bimbingan (pendaftaran disetujui atau selesai).
+  /// Tiap item: { id, nama, nim_nip, selesai, topik_terakhir }
+  static Future<List<Map<String, dynamic>>> getMahasiswaBimbingan() async {
+    final data = await _request('GET', '/bimbingan/mahasiswa');
+    return (data['mahasiswa'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Ubah password akun yang sedang login. Server memeriksa password lama.
+  static Future<void> ubahPassword({
+    required String passwordLama,
+    required String passwordBaru,
+  }) async {
+    await _request(
+      'PATCH',
+      '/auth/password',
+      body: {'password_lama': passwordLama, 'password_baru': passwordBaru},
+    );
+  }
 
   static Future<List<DosenOption>> getDosenList() async {
     final data = await _request('GET', '/dosen');

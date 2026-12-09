@@ -7,6 +7,7 @@ const authRoutes = require('./routes/auth');
 const dosenRoutes = require('./routes/dosen');
 const sesiRoutes = require('./routes/sesi');
 const unduhRoutes = require('./routes/unduh');
+const bimbinganRoutes = require('./routes/bimbingan');
 
 const app = express();
 
@@ -18,6 +19,7 @@ app.use('/auth', authRoutes);
 app.use('/dosen', dosenRoutes);
 app.use('/sesi', sesiRoutes);
 app.use('/unduh', unduhRoutes); // tautan unduhan lampiran (token berumur 2 menit)
+app.use('/bimbingan', bimbinganRoutes); // daftar mahasiswa bimbingan (khusus dosen)
 
 const PORT = process.env.PORT || 3000;
 

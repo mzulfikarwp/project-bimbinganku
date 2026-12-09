@@ -93,17 +93,30 @@ String formatScheduleText(DateTime d) {
 }
 
 class MenteeStudent {
+  final int id;
   final String name;
   final String nim;
   final String focusTopic;
   final int completedSessions;
 
   MenteeStudent({
+    required this.id,
     required this.name,
     required this.nim,
     required this.focusTopic,
     required this.completedSessions,
   });
+
+  /// Dari JSON GET /bimbingan/mahasiswa
+  factory MenteeStudent.fromApi(Map<String, dynamic> json) {
+    return MenteeStudent(
+      id: json['id'] as int,
+      name: json['nama'] as String,
+      nim: (json['nim_nip'] as String?) ?? '-',
+      focusTopic: (json['topik_terakhir'] as String?) ?? 'Belum ada topik',
+      completedSessions: (json['selesai'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class HomePage extends StatefulWidget {
@@ -125,25 +138,69 @@ class _HomePageState extends State<HomePage> {
   String _selectedFilter = 'proses'; // 'proses' atau 'selesai'
 
   late String _currentName;
-  String _identityInfo = '';
+  String _identityNumber = ''; // NIM / NIP apa adanya dari database
+  String _email = '';
   bool _showNearestCard = true;
 
   List<BimbinganSession> _sessions = [];
   bool _loadingSessions = true;
   String? _sessionsError;
-  late List<MenteeStudent> _mentees;
+  List<MenteeStudent> _mentees = [];
+  bool _loadingMentees = false;
+  String? _menteesError;
   late List<AppNotificationItem> _notifications;
 
   bool get _isDosen => widget.role.toLowerCase() == 'dosen';
+
+  // Teks untuk ditampilkan, mis. "NIM: 24051214146"
+  String get _identityInfo => _identityNumber.isEmpty
+      ? ''
+      : '${_isDosen ? 'NIP' : 'NIM'}: $_identityNumber';
 
   @override
   void initState() {
     super.initState();
     _currentName = widget.userName;
-    _identityInfo = _isDosen ? 'NIP: 198805122015042001' : 'NIM: 2210511045';
-    _mentees = _dummyMentees();
     _notifications = _dummyNotifications();
+    _loadProfile();
     _loadSessions();
+    if (_isDosen) _loadMentees();
+  }
+
+  // Profil asli dari database (nama, email, NIM/NIP).
+  // Kalau gagal, tampilan tetap memakai nama dari login.
+  Future<void> _loadProfile() async {
+    try {
+      final user = await ApiService.getMe();
+      if (!mounted) return;
+      setState(() {
+        _currentName = user['nama'] as String;
+        _email = user['email'] as String;
+        _identityNumber = (user['nim_nip'] as String?) ?? '';
+      });
+    } on ApiException {
+      // diabaikan: nama dari layar login sudah cukup untuk sementara
+    }
+  }
+
+  Future<void> _loadMentees() async {
+    setState(() {
+      _loadingMentees = true;
+      _menteesError = null;
+    });
+
+    try {
+      final list = await ApiService.getMahasiswaBimbingan();
+      if (!mounted) return;
+      setState(() {
+        _mentees = list.map(MenteeStudent.fromApi).toList();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _menteesError = e.message);
+    } finally {
+      if (mounted) setState(() => _loadingMentees = false);
+    }
   }
 
   List<AppNotificationItem> _dummyNotifications() {
@@ -192,29 +249,6 @@ class _HomePageState extends State<HomePage> {
         type: NotificationType.schedule,
         targetSessionId: '3',
         isRead: true,
-      ),
-    ];
-  }
-
-  List<MenteeStudent> _dummyMentees() {
-    return [
-      MenteeStudent(
-        name: 'Raka Pratama',
-        nim: '2210511045',
-        focusTopic: 'Revisi Bab 2 - Tinjauan Pustaka',
-        completedSessions: 4,
-      ),
-      MenteeStudent(
-        name: 'Citra Dewi',
-        nim: '2210511062',
-        focusTopic: 'Bab 3 - Perancangan Sistem & ERD',
-        completedSessions: 3,
-      ),
-      MenteeStudent(
-        name: 'Dimas Arya',
-        nim: '2210511089',
-        focusTopic: 'Bab 1 - Penajaman Masalah & Tujuan',
-        completedSessions: 2,
       ),
     ];
   }
@@ -371,6 +405,11 @@ class _HomePageState extends State<HomePage> {
       SnackBar(content: Text('Status sesi diubah menjadi "$newStatus"')),
     );
 
+    // Persetujuan dan penyelesaian mengubah daftar mahasiswa bimbingan
+    if (_isDosen && (newStatus == 'disetujui' || newStatus == 'selesai')) {
+      _loadMentees();
+    }
+
     // Saat pengajuan ditolak atau dibatalkan, backend membuka lagi slotnya
     // sebagai baris baru, jadi daftar dimuat ulang agar slot itu muncul.
     if (newStatus == 'ditolak' || newStatus == 'dibatalkan') {
@@ -479,64 +518,25 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _showEditProfileDialog() {
-    final nameController = TextEditingController(text: _currentName);
-    final identityController = TextEditingController(text: _identityInfo);
-
-    showDialog(
+  Future<void> _showEditProfileDialog() async {
+    final updated = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Edit Profil'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Nama Lengkap',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: identityController,
-              decoration: InputDecoration(
-                labelText: _isDosen ? 'NIP / NIDN' : 'NIM',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              nameController.dispose();
-              identityController.dispose();
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final newName = nameController.text.trim();
-              final newIdentity = identityController.text.trim();
-              setState(() {
-                if (newName.isNotEmpty) {
-                  _currentName = newName;
-                }
-                _identityInfo = newIdentity;
-              });
-              nameController.dispose();
-              identityController.dispose();
-              Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Profil diperbarui')),
-              );
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (_) => _EditProfileDialog(
+        initialName: _currentName,
+        initialIdentity: _identityNumber,
+        isDosen: _isDosen,
       ),
+    );
+
+    if (updated == null || !mounted) return;
+
+    setState(() {
+      _currentName = updated['nama'] as String;
+      _identityNumber = (updated['nim_nip'] as String?) ?? '';
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profil diperbarui')),
     );
   }
 
@@ -772,7 +772,7 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute(
         builder: (_) => ChatRoomPage(
           dosen: Dosen(
-            id: 'mhs_${m.nim}',
+            id: 'mhs_${m.id}',
             nama: m.name,
             bidang: 'NIM ${m.nim}',
           ),
@@ -783,7 +783,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildMhsBimbinganTab() {
-    return ListView(
+    return RefreshIndicator(
+      onRefresh: _loadMentees,
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         const Text(
@@ -792,10 +795,33 @@ class _HomePageState extends State<HomePage> {
         ),
         const SizedBox(height: 4),
         Text(
-          '${_mentees.length} mahasiswa terdaftar (data dummy)',
+          '${_mentees.length} mahasiswa dengan pendaftaran disetujui',
           style: TextStyle(color: Colors.grey[700]),
         ),
         const SizedBox(height: 14),
+        if (_loadingMentees) const LinearProgressIndicator(),
+        if (_menteesError != null)
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: ListTile(
+              leading: const Icon(Icons.error_outline),
+              title: Text(_menteesError!),
+              trailing: TextButton(
+                onPressed: _loadMentees,
+                child: const Text('Coba lagi'),
+              ),
+            ),
+          ),
+        if (!_loadingMentees && _menteesError == null && _mentees.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.group_outlined),
+              title: Text('Belum ada mahasiswa bimbingan'),
+              subtitle: Text(
+                'Mahasiswa muncul di sini setelah pendaftarannya kamu setujui.',
+              ),
+            ),
+          ),
         ..._mentees.map(
           (m) => Card(
             margin: const EdgeInsets.only(bottom: 10),
@@ -841,6 +867,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -1232,6 +1259,14 @@ class _HomePageState extends State<HomePage> {
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[700]),
         ),
+        if (_email.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            _email,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey[600], fontSize: 13),
+          ),
+        ],
         const SizedBox(height: 16),
         Center(
           child: OutlinedButton.icon(
@@ -1326,6 +1361,131 @@ class _HomePageState extends State<HomePage> {
           });
         },
       ),
+    );
+  }
+}
+
+/// Dialog Edit Profil. Mengurus controller sendiri dan memanggil API.
+/// Menutup dirinya dengan data user terbaru (Map), atau null kalau dibatalkan.
+class _EditProfileDialog extends StatefulWidget {
+  final String initialName;
+  final String initialIdentity;
+  final bool isDosen;
+
+  const _EditProfileDialog({
+    required this.initialName,
+    required this.initialIdentity,
+    required this.isDosen,
+  });
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController =
+      TextEditingController(text: widget.initialName);
+  late final TextEditingController _identityController =
+      TextEditingController(text: widget.initialIdentity);
+
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _identityController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      final user = await ApiService.updateProfil(
+        nama: _nameController.text.trim(),
+        nimNip: _identityController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pop(context, user);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Profil'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _nameController,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Nama Lengkap',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) {
+                final text = value?.trim() ?? '';
+                if (text.length < 2) return 'Nama minimal 2 karakter';
+                if (text.length > 100) return 'Nama maksimal 100 karakter';
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _identityController,
+              decoration: InputDecoration(
+                labelText: widget.isDosen ? 'NIP / NIDN' : 'NIM',
+                border: const OutlineInputBorder(),
+              ),
+              validator: (value) {
+                if ((value?.trim() ?? '').length > 30) {
+                  return 'Maksimal 30 karakter';
+                }
+                return null;
+              },
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Simpan'),
+        ),
+      ],
     );
   }
 }
