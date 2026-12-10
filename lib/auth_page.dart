@@ -3,7 +3,10 @@ import 'home_page.dart';
 import 'services/api_service.dart';
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key});
+  /// Pesan singkat yang ditampilkan saat halaman terbuka (mis. "Sesi berakhir").
+  final String? pesan;
+
+  const AuthPage({super.key, this.pesan});
 
   @override
   State<AuthPage> createState() => _AuthPageState();
@@ -21,6 +24,20 @@ class _AuthPageState extends State<AuthPage> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final pesan = widget.pesan;
+    if (pesan != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(pesan)),
+        );
+      });
+    }
+  }
 
   @override
   void dispose() {

@@ -6,7 +6,8 @@ import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final int? statusCode; // kode HTTP dari server, null kalau gagal terhubung
+  ApiException(this.message, {this.statusCode});
 
   @override
   String toString() => message;
@@ -48,6 +49,19 @@ class ApiService {
 
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'token';
+
+  /// Dipanggil sekali saat server menjawab 401 untuk request yang memakai token
+  /// (token kedaluwarsa atau tidak valid). Diisi di main.dart untuk mengarahkan
+  /// pengguna ke layar login.
+  static void Function()? onSessionExpired;
+  static bool _sesiBerakhirDitangani = false;
+
+  static Future<void> _sesiBerakhir() async {
+    await _storage.delete(key: _tokenKey);
+    if (_sesiBerakhirDitangani) return; // beberapa request bisa gagal bersamaan
+    _sesiBerakhirDitangani = true;
+    onSessionExpired?.call();
+  }
   static const _timeout = Duration(seconds: 10);
   static const _uploadTimeout = Duration(seconds: 60);
 
@@ -70,6 +84,7 @@ class ApiService {
       auth: false,
     );
     await _storage.write(key: _tokenKey, value: data['token'] as String);
+    _sesiBerakhirDitangani = false;
     return data['user'] as Map<String, dynamic>;
   }
 
@@ -117,6 +132,57 @@ class ApiService {
     if (token != null) {
       await _storage.write(key: _tokenKey, value: token);
     }
+    return data['user'] as Map<String, dynamic>;
+  }
+
+  // ---------- Foto profil ----------
+
+  /// Alamat lengkap foto dari path relatif (mis. '/avatar/7-abc.jpg').
+  /// Mengembalikan null kalau belum ada foto.
+  static String? fotoUrl(String? path) =>
+      (path == null || path.isEmpty) ? null : '$baseUrl$path';
+
+  /// Upload foto profil (multipart, field 'file'). Format JPG/PNG/WebP, maks 2 MB;
+  /// diperiksa server. Mengembalikan data user terbaru (berisi foto_url).
+  static Future<Map<String, dynamic>> uploadFoto({
+    required String namaFile,
+    required List<int> bytes,
+  }) async {
+    try {
+      final token = await getToken();
+      final req = http.MultipartRequest('PUT', Uri.parse('$baseUrl/foto'));
+      if (token != null) req.headers['Authorization'] = 'Bearer $token';
+      req.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: namaFile),
+      );
+
+      final streamed = await req.send().timeout(_uploadTimeout);
+      final res = await http.Response.fromStream(streamed);
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+
+      if (res.statusCode == 401) await _sesiBerakhir();
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return decoded['user'] as Map<String, dynamic>;
+      }
+      throw ApiException(
+        decoded['message']?.toString() ??
+            'Gagal mengunggah foto (${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw ApiException('Upload terlalu lama. Coba lagi.');
+    } catch (_) {
+      throw ApiException(
+        'Tidak bisa terhubung ke server. Pastikan backend menyala dan alamat API benar.',
+      );
+    }
+  }
+
+  static Future<Map<String, dynamic>> hapusFoto() async {
+    final data = await _request('DELETE', '/foto');
     return data['user'] as Map<String, dynamic>;
   }
 
@@ -260,12 +326,15 @@ class ApiService {
       final res = await http.Response.fromStream(streamed);
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
 
+      if (res.statusCode == 401) await _sesiBerakhir();
+
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return decoded['lampiran'] as Map<String, dynamic>;
       }
       throw ApiException(
         decoded['message']?.toString() ??
             'Gagal mengunggah (${res.statusCode})',
+        statusCode: res.statusCode,
       );
     } on ApiException {
       rethrow;
@@ -360,12 +429,15 @@ class ApiService {
 
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
 
+      if (auth && res.statusCode == 401) await _sesiBerakhir();
+
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return decoded;
       }
       throw ApiException(
         decoded['message']?.toString() ??
             'Terjadi kesalahan (${res.statusCode})',
+        statusCode: res.statusCode,
       );
     } on ApiException {
       rethrow;

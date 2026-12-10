@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'auth_page.dart';
 import 'calendar_page.dart';
 import 'chat/chat_dummy.dart';
@@ -140,6 +141,8 @@ class _HomePageState extends State<HomePage> {
   late String _currentName;
   String _identityNumber = ''; // NIM / NIP apa adanya dari database
   String _email = '';
+  String? _fotoPath; // path relatif foto profil, mis. /avatar/7-abc.jpg
+  bool _uploadingFoto = false;
   bool _showNearestCard = true;
 
   List<BimbinganSession> _sessions = [];
@@ -177,6 +180,7 @@ class _HomePageState extends State<HomePage> {
         _currentName = user['nama'] as String;
         _email = user['email'] as String;
         _identityNumber = (user['nim_nip'] as String?) ?? '';
+        _fotoPath = user['foto_url'] as String?;
       });
     } on ApiException {
       // diabaikan: nama dari layar login sudah cukup untuk sementara
@@ -516,6 +520,85 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+  }
+
+  // ---------- Foto profil ----------
+
+  void _showSnack(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _showFotoMenu() async {
+    final aksi = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Pilih foto dari galeri'),
+              onTap: () => Navigator.pop(sheetContext, 'pilih'),
+            ),
+            if (_fotoPath != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text(
+                  'Hapus foto',
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'hapus'),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (aksi == 'pilih') await _pilihFoto();
+    if (aksi == 'hapus') await _hapusFoto();
+  }
+
+  Future<void> _pilihFoto() async {
+    // Foto diperkecil dulu di perangkat supaya upload cepat dan jauh di bawah 2 MB
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _uploadingFoto = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final user = await ApiService.uploadFoto(
+        namaFile: picked.name,
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      setState(() => _fotoPath = user['foto_url'] as String?);
+      _showSnack('Foto profil diperbarui');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _uploadingFoto = false);
+    }
+  }
+
+  Future<void> _hapusFoto() async {
+    setState(() => _uploadingFoto = true);
+    try {
+      await ApiService.hapusFoto();
+      if (!mounted) return;
+      setState(() => _fotoPath = null);
+      _showSnack('Foto profil dihapus');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _uploadingFoto = false);
+    }
   }
 
   Future<void> _showEditProfileDialog() async {
@@ -1241,10 +1324,41 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.all(20),
       children: [
         const SizedBox(height: 8),
-        const Center(
-          child: CircleAvatar(
-            radius: 36,
-            child: Icon(Icons.person, size: 36),
+        Center(
+          child: Stack(
+            children: [
+              CircleAvatar(
+                radius: 44,
+                // foregroundImage tampil di atas child; kalau gagal dimuat,
+                // ikon orang di bawahnya tetap terlihat
+                foregroundImage: (_fotoPath == null || _uploadingFoto)
+                    ? null
+                    : NetworkImage(ApiService.fotoUrl(_fotoPath)!),
+                child: _uploadingFoto
+                    ? const CircularProgressIndicator()
+                    : const Icon(Icons.person, size: 40),
+              ),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Material(
+                  color: Theme.of(context).colorScheme.primary,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _uploadingFoto ? null : _showFotoMenu,
+                    child: Padding(
+                      padding: const EdgeInsets.all(7),
+                      child: Icon(
+                        Icons.camera_alt,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

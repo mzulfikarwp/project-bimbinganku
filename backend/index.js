@@ -1,5 +1,7 @@
 require('dotenv').config(); // harus paling atas, sebelum require yang memakai process.env
 
+const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
@@ -8,6 +10,7 @@ const dosenRoutes = require('./routes/dosen');
 const sesiRoutes = require('./routes/sesi');
 const unduhRoutes = require('./routes/unduh');
 const bimbinganRoutes = require('./routes/bimbingan');
+const fotoRoutes = require('./routes/foto');
 
 const app = express();
 
@@ -20,6 +23,18 @@ app.use('/dosen', dosenRoutes);
 app.use('/sesi', sesiRoutes);
 app.use('/unduh', unduhRoutes); // tautan unduhan lampiran (token berumur 2 menit)
 app.use('/bimbingan', bimbinganRoutes); // daftar mahasiswa bimbingan (khusus dosen)
+app.use('/foto', fotoRoutes); // upload dan hapus foto profil
+
+// Foto profil disajikan langsung. Nama file acak dan tipe sudah divalidasi saat
+// upload, jadi aman dibuka tanpa token (supaya Image.network bisa memuatnya).
+const avatarDir = path.join(__dirname, 'uploads', 'avatar');
+fs.mkdirSync(avatarDir, { recursive: true });
+app.use(
+  '/avatar',
+  express.static(avatarDir, {
+    setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+  })
+);
 
 const PORT = process.env.PORT || 3000;
 

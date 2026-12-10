@@ -6,6 +6,12 @@ const { verifyToken } = require('../middleware/auth');
 
 const router = express.Router();
 
+// Baris users dari database -> bentuk respons (nama file foto jadi alamat /avatar/...)
+function withFoto(row) {
+  const { foto, ...rest } = row;
+  return { ...rest, foto_url: foto ? `/avatar/${foto}` : null };
+}
+
 // Role 'admin' sengaja tidak bisa dibuat lewat register publik.
 // Akun admin dibuat manual lewat phpMyAdmin / seed.
 const ROLE_BOLEH_DAFTAR = ['mahasiswa', 'dosen'];
@@ -97,13 +103,13 @@ router.post('/login', async (req, res) => {
 router.get('/me', verifyToken, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      'SELECT id, nama, email, role, nim_nip FROM users WHERE id = ?',
+      'SELECT id, nama, email, role, nim_nip, foto FROM users WHERE id = ?',
       [req.user.id]
     );
     if (rows.length === 0) {
       return res.status(404).json({ message: 'User tidak ditemukan' });
     }
-    return res.json({ user: rows[0] });
+    return res.json({ user: withFoto(rows[0]) });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ message: 'Terjadi kesalahan pada server' });
@@ -137,13 +143,13 @@ router.patch('/me', verifyToken, async (req, res) => {
     ]);
 
     const [rows] = await pool.query(
-      'SELECT id, nama, email, role, nim_nip FROM users WHERE id = ?',
+      'SELECT id, nama, email, role, nim_nip, foto FROM users WHERE id = ?',
       [req.user.id]
     );
     if (rows.length === 0) {
       return res.status(404).json({ message: 'User tidak ditemukan' });
     }
-    const user = rows[0];
+    const user = withFoto(rows[0]);
 
     // Nama ada di dalam token, jadi terbitkan token baru supaya tidak basi
     const token = jwt.sign(
