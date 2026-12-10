@@ -10,7 +10,7 @@ const STATUS_BOLEH_MENULIS = ['disetujui', 'selesai'];
 async function cariSesiMilikku(sesiId, user) {
   const kolom = user.role === 'dosen' ? 'dosen_id' : 'mahasiswa_id';
   const [rows] = await pool.query(
-    `SELECT id, status FROM sesi
+    `SELECT id, status, judul, jadwal, mahasiswa_id, dosen_id FROM sesi
      WHERE id = ? AND status <> 'tersedia' AND ${kolom} = ?`,
     [sesiId, user.id]
   );

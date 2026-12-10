@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const { cariSesiMilikku, STATUS_BOLEH_MENULIS } = require('../helpers/aksesSesi');
 const lampiranRoutes = require('./lampiran');
+const { buatNotifikasi, formatJadwal } = require('../helpers/notifikasi');
 
 const router = express.Router();
 
@@ -229,6 +230,14 @@ router.post('/:id/pesan', requireRole('mahasiswa'), async (req, res) => {
     );
     await conn.commit();
 
+    await buatNotifikasi({
+      userId: slot.dosen_id,
+      tipe: 'schedule',
+      judul: `Pengajuan sesi baru dari ${req.user.nama}`,
+      isi: `${String(judul).trim()} • ${formatJadwal(slot.jadwal)}`,
+      sesiId: result.insertId,
+    });
+
     const [rows] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [
       result.insertId,
     ]);
@@ -282,6 +291,27 @@ router.patch('/:id/status', async (req, res) => {
 
     // Booking yang ditolak/dibatalkan tidak lagi dihitung sebagai kursi terpakai,
     // jadi kursi di slotnya otomatis kosong lagi (tidak perlu membuat slot baru).
+
+    // Kabari pihak lainnya (dosen -> mahasiswa, mahasiswa -> dosen)
+    const tujuan = pemilikDosen ? sesi.mahasiswa_id : sesi.dosen_id;
+    const dariDosen = pemilikDosen;
+    const teksStatus = {
+      disetujui: { tipe: 'approved', judul: `${req.user.nama} menyetujui sesi "${sesi.judul}"` },
+      ditolak: { tipe: 'rejected', judul: `${req.user.nama} menolak sesi "${sesi.judul}"` },
+      selesai: { tipe: 'schedule', judul: `Sesi "${sesi.judul}" ditandai selesai` },
+      dibatalkan: dariDosen
+        ? { tipe: 'rejected', judul: `${req.user.nama} membatalkan sesi "${sesi.judul}"` }
+        : { tipe: 'schedule', judul: `${req.user.nama} membatalkan pengajuan "${sesi.judul}"` },
+    }[statusBaru];
+    if (teksStatus) {
+      await buatNotifikasi({
+        userId: tujuan,
+        tipe: teksStatus.tipe,
+        judul: teksStatus.judul,
+        isi: formatJadwal(sesi.jadwal),
+        sesiId: id,
+      });
+    }
 
     const [hasil] = await pool.query(`${SELECT_SESI} WHERE s.id = ?`, [id]);
     return res.json({
@@ -409,6 +439,15 @@ router.post('/:id/catatan', async (req, res) => {
     const [rows] = await pool.query(`${SELECT_CATATAN} WHERE c.id = ?`, [
       result.insertId,
     ]);
+
+    await buatNotifikasi({
+      userId: req.user.role === 'dosen' ? sesi.mahasiswa_id : sesi.dosen_id,
+      tipe: 'comment',
+      judul: `${req.user.nama} menambahkan catatan pada "${sesi.judul}"`,
+      isi: isi,
+      sesiId: sesi.id,
+    });
+
     return res.status(201).json({ catatan: rows[0] });
   } catch (err) {
     console.error(err);

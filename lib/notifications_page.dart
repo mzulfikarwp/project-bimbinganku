@@ -18,17 +18,45 @@ class AppNotificationItem {
     this.targetSessionId,
     this.isRead = false,
   });
+
+  /// Dari JSON GET /notifikasi: { id, tipe, judul, isi, sesi_id, dibaca }
+  factory AppNotificationItem.fromApi(Map<String, dynamic> j) {
+    final NotificationType type;
+    switch (j['tipe']) {
+      case 'approved':
+        type = NotificationType.approved;
+        break;
+      case 'rejected':
+        type = NotificationType.rejected;
+        break;
+      case 'comment':
+        type = NotificationType.comment;
+        break;
+      default:
+        type = NotificationType.schedule;
+    }
+    return AppNotificationItem(
+      id: j['id'].toString(),
+      title: j['judul'] as String,
+      subtitle: j['isi'] as String,
+      type: type,
+      targetSessionId: j['sesi_id']?.toString(),
+      isRead: j['dibaca'] == true,
+    );
+  }
 }
 
 class NotificationsPage extends StatefulWidget {
   final List<AppNotificationItem> notifications;
   final ValueChanged<String>? onOpenSessionById;
-  final VoidCallback? onMarkAllRead;
+  final ValueChanged<String>? onMarkRead; // satu notifikasi dibuka
+  final VoidCallback? onMarkAllRead; // tombol "Baca semua"
 
   const NotificationsPage({
     super.key,
     required this.notifications,
     this.onOpenSessionById,
+    this.onMarkRead,
     this.onMarkAllRead,
   });
 
@@ -142,7 +170,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         ),
                   onTap: () {
                     setState(() => item.isRead = true);
-                    widget.onMarkAllRead?.call();
+                    widget.onMarkRead?.call(item.id);
                     if (item.targetSessionId != null &&
                         widget.onOpenSessionById != null) {
                       widget.onOpenSessionById!(item.targetSessionId!);

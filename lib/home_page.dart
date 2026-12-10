@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'auth_page.dart';
@@ -151,7 +153,10 @@ class _HomePageState extends State<HomePage> {
   List<MenteeStudent> _mentees = [];
   bool _loadingMentees = false;
   String? _menteesError;
-  late List<AppNotificationItem> _notifications;
+  List<AppNotificationItem> _notifications = [];
+  Timer? _notifTimer;
+  Set<String> _knownNotifIds = {};
+  bool _notifFirstLoad = true;
 
   bool get _isDosen => widget.role.toLowerCase() == 'dosen';
 
@@ -164,10 +169,70 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _currentName = widget.userName;
-    _notifications = _dummyNotifications();
     _loadProfile();
     _loadSessions();
     if (_isDosen) _loadMentees();
+
+    // Notifikasi diambil dari server, dicek ulang tiap 15 detik (polling)
+    _loadNotifications();
+    _notifTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _loadNotifications(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _notifTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final list = await ApiService.getNotifikasi();
+      if (!mounted) return;
+
+      final items = list.map(AppNotificationItem.fromApi).toList();
+      // Ada notifikasi yang belum pernah terlihat -> ada kejadian baru di
+      // server (pengajuan, keputusan dosen, catatan, file). Muat ulang daftar
+      // sesi diam-diam supaya tampilannya ikut mutakhir.
+      final adaBaru = !_notifFirstLoad &&
+          items.any((n) => !_knownNotifIds.contains(n.id));
+
+      setState(() => _notifications = items);
+      _knownNotifIds = items.map((n) => n.id).toSet();
+      _notifFirstLoad = false;
+
+      if (adaBaru) _loadSessions(silent: true);
+    } on ApiException {
+      // Polling yang gagal tidak perlu mengganggu pengguna; dicoba lagi nanti
+    }
+  }
+
+  Future<void> _markNotificationRead(String id) async {
+    setState(() {
+      for (final n in _notifications) {
+        if (n.id == id) n.isRead = true;
+      }
+    });
+    try {
+      await ApiService.tandaiNotifikasiDibaca(id);
+    } on ApiException {
+      // polling berikutnya menyelaraskan status baca dengan server
+    }
+  }
+
+  Future<void> _markAllNotificationsRead() async {
+    setState(() {
+      for (final n in _notifications) {
+        n.isRead = true;
+      }
+    });
+    try {
+      await ApiService.tandaiSemuaNotifikasiDibaca();
+    } on ApiException {
+      // polling berikutnya menyelaraskan status baca dengan server
+    }
   }
 
   // Profil asli dari database (nama, email, NIM/NIP).
@@ -205,56 +270,6 @@ class _HomePageState extends State<HomePage> {
     } finally {
       if (mounted) setState(() => _loadingMentees = false);
     }
-  }
-
-  List<AppNotificationItem> _dummyNotifications() {
-    if (_isDosen) {
-      return [
-        AppNotificationItem(
-          id: 'n1',
-          title: 'Pengajuan sesi baru dari Citra Dewi',
-          subtitle: 'Konsultasi Bab 3 • Menunggu persetujuan',
-          type: NotificationType.schedule,
-          targetSessionId: '2',
-          isRead: false,
-        ),
-        AppNotificationItem(
-          id: 'n2',
-          title: 'Raka Pratama membuka sesi Revisi Bab 2 - Skripsi',
-          subtitle: 'Jadwal terdekat: Jumat, 27 Nov • 13:30 WIB',
-          type: NotificationType.comment,
-          targetSessionId: '1',
-          isRead: true,
-        ),
-      ];
-    }
-
-    return [
-      AppNotificationItem(
-        id: 'n1',
-        title: 'Bu Maya menyetujui sesi Revisi Bab 2 - Skripsi',
-        subtitle: 'Jadwal: Jumat, 27 Nov • 13:30 WIB',
-        type: NotificationType.approved,
-        targetSessionId: '1',
-        isRead: false,
-      ),
-      AppNotificationItem(
-        id: 'n2',
-        title: 'Catatan baru pada Konsultasi Metodologi',
-        subtitle: 'Bu Maya: Siapkan rancangan alur pengujian sistem.',
-        type: NotificationType.comment,
-        targetSessionId: '2',
-        isRead: false,
-      ),
-      AppNotificationItem(
-        id: 'n3',
-        title: 'Sesi Bimbingan Awal Topik ditandai selesai',
-        subtitle: 'Cek catatan akhir di halaman detail sesi',
-        type: NotificationType.schedule,
-        targetSessionId: '3',
-        isRead: true,
-      ),
-    ];
   }
 
   List<BimbinganSession> get _filteredSessions {
@@ -338,7 +353,8 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => NotificationsPage(
           notifications: _notifications,
           onOpenSessionById: _openSessionById,
-          onMarkAllRead: () => setState(() {}),
+          onMarkRead: _markNotificationRead,
+          onMarkAllRead: _markAllNotificationsRead,
         ),
       ),
     ).then((_) {
@@ -346,11 +362,14 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  Future<void> _loadSessions() async {
-    setState(() {
-      _loadingSessions = true;
-      _sessionsError = null;
-    });
+  // silent: true = muat ulang di latar belakang tanpa spinner / pesan error
+  Future<void> _loadSessions({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loadingSessions = true;
+        _sessionsError = null;
+      });
+    }
 
     try {
       final list = await ApiService.getSesi();
@@ -362,9 +381,9 @@ class _HomePageState extends State<HomePage> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _sessionsError = e.message);
+      if (!silent) setState(() => _sessionsError = e.message);
     } finally {
-      if (mounted) setState(() => _loadingSessions = false);
+      if (mounted && !silent) setState(() => _loadingSessions = false);
     }
   }
 
@@ -380,30 +399,9 @@ class _HomePageState extends State<HomePage> {
     }
     if (!mounted) return;
 
-    BimbinganSession? target;
     setState(() {
       final index = _sessions.indexWhere((s) => s.id == id);
-      if (index != -1) {
-        _sessions[index].status = newStatus;
-        target = _sessions[index];
-      }
-      if (target != null) {
-        NotificationType notifType = NotificationType.schedule;
-        if (newStatus == 'disetujui') notifType = NotificationType.approved;
-        if (newStatus == 'ditolak') notifType = NotificationType.rejected;
-
-        _notifications.insert(
-          0,
-          AppNotificationItem(
-            id: DateTime.now().millisecondsSinceEpoch.toString(),
-            title: 'Status "${target!.title}" diubah menjadi $newStatus',
-            subtitle: '${target!.partnerName} • ${target!.scheduleText}',
-            type: notifType,
-            targetSessionId: target!.id,
-            isRead: false,
-          ),
-        );
-      }
+      if (index != -1) _sessions[index].status = newStatus;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Status sesi diubah menjadi "$newStatus"')),
@@ -414,8 +412,8 @@ class _HomePageState extends State<HomePage> {
       _loadMentees();
     }
 
-    // Saat pengajuan ditolak atau dibatalkan, backend membuka lagi slotnya
-    // sebagai baris baru, jadi daftar dimuat ulang agar slot itu muncul.
+    // Saat pengajuan ditolak atau dibatalkan, kursi di slotnya kosong lagi,
+    // jadi daftar dimuat ulang agar angka kursi sama dengan server.
     if (newStatus == 'ditolak' || newStatus == 'dibatalkan') {
       await _loadSessions();
     }
@@ -496,19 +494,6 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _sessions.insert(0, createdSession);
       _selectedFilter = 'proses';
-      _notifications.insert(
-        0,
-        AppNotificationItem(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          title: _isDosen
-              ? 'Slot baru dibuat: ${createdSession.title}'
-              : 'Pengajuan dikirim ke ${createdSession.partnerName}',
-          subtitle: '${createdSession.title} • ${createdSession.scheduleText}',
-          type: NotificationType.schedule,
-          targetSessionId: createdSession.id,
-          isRead: false,
-        ),
-      );
     });
 
     ScaffoldMessenger.of(context).showSnackBar(

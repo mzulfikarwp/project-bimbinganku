@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const pool = require('../config/db');
 const { cariSesiMilikku, STATUS_BOLEH_MENULIS } = require('../helpers/aksesSesi');
+const { buatNotifikasi } = require('../helpers/notifikasi');
 
 // Dipasang di sesi.js sebagai /sesi/:id/lampiran (sudah lewat verifyToken)
 const router = express.Router({ mergeParams: true });
@@ -177,6 +178,15 @@ router.post('/', cekBolehUnggah, terimaFile, async (req, res) => {
     const [rows] = await pool.query(`${SELECT_LAMPIRAN} WHERE l.id = ?`, [
       result.insertId,
     ]);
+
+    await buatNotifikasi({
+      userId: req.user.role === 'dosen' ? req.sesi.mahasiswa_id : req.sesi.dosen_id,
+      tipe: 'comment',
+      judul: `${req.user.nama} melampirkan file pada "${req.sesi.judul}"`,
+      isi: namaAsli,
+      sesiId: req.sesi.id,
+    });
+
     return res
       .status(201)
       .json({ lampiran: toResponse(rows[0], req.user.id) });

@@ -207,6 +207,22 @@ class ApiService {
     );
   }
 
+  // ---------- Notifikasi ----------
+
+  /// Notifikasi terbaru milik user yang login (maks. 50, terbaru di atas).
+  static Future<List<Map<String, dynamic>>> getNotifikasi() async {
+    final data = await _request('GET', '/notifikasi');
+    return (data['notifikasi'] as List).cast<Map<String, dynamic>>();
+  }
+
+  static Future<void> tandaiNotifikasiDibaca(String id) async {
+    await _request('PATCH', '/notifikasi/$id/baca');
+  }
+
+  static Future<void> tandaiSemuaNotifikasiDibaca() async {
+    await _request('PATCH', '/notifikasi/baca-semua');
+  }
+
   static Future<List<DosenOption>> getDosenList() async {
     final data = await _request('GET', '/dosen');
     return (data['dosen'] as List)
@@ -279,7 +295,6 @@ class ApiService {
     return data['sesi'] as Map<String, dynamic>;
   }
 
-  /// Dosen: menghapus slot yang masih tersedia.
   /// Catatan pribadi sebuah sesi (hanya dosen + mahasiswa pemilik booking).
   static Future<List<Map<String, dynamic>>> getCatatan(String sesiId) async {
     final data = await _request('GET', '/sesi/$sesiId/catatan');
@@ -363,6 +378,7 @@ class ApiService {
     return data['url'] as String;
   }
 
+  /// Dosen: menghapus slot yang masih tersedia.
   static Future<void> deleteSlot(String id) async {
     await _request('DELETE', '/sesi/$id');
   }
