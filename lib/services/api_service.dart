@@ -207,6 +207,48 @@ class ApiService {
     );
   }
 
+  // ---------- Chat ----------
+
+  /// Daftar orang yang bisa diajak chat (dosen untuk mahasiswa, mahasiswa
+  /// bimbingan untuk dosen), lengkap dengan foto_url.
+  static Future<List<Map<String, dynamic>>> getKontakChat() async {
+    final data = await _request('GET', '/chat/kontak');
+    return (data['kontak'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Ringkasan percakapan: satu item per lawan bicara, terbaru di atas.
+  static Future<List<Map<String, dynamic>>> getPercakapan() async {
+    final data = await _request('GET', '/chat/percakapan');
+    return (data['percakapan'] as List).cast<Map<String, dynamic>>();
+  }
+
+  /// Total pesan masuk yang belum dibaca (untuk lencana tab Chat).
+  static Future<int> getChatBelumDibaca() async {
+    final data = await _request('GET', '/chat/belum-dibaca');
+    return (data['jumlah'] as num).toInt();
+  }
+
+  /// Isi percakapan dengan [lawanId]. Tanpa [setelah]: 100 pesan terakhir.
+  /// Dengan [setelah]: hanya pesan yang id-nya lebih besar (untuk polling).
+  /// Mengembalikan { lawan, boleh_kirim, pesan }. Membuka percakapan
+  /// menandai pesan masuk sebagai dibaca.
+  static Future<Map<String, dynamic>> getChat(
+    int lawanId, {
+    int? setelah,
+  }) {
+    final query = (setelah != null && setelah > 0) ? '?setelah=$setelah' : '';
+    return _request('GET', '/chat/$lawanId$query');
+  }
+
+  static Future<Map<String, dynamic>> kirimChat(int lawanId, String isi) async {
+    final data = await _request(
+      'POST',
+      '/chat/$lawanId',
+      body: {'isi': isi},
+    );
+    return data['pesan'] as Map<String, dynamic>;
+  }
+
   // ---------- Notifikasi ----------
 
   /// Notifikasi terbaru milik user yang login (maks. 50, terbaru di atas).

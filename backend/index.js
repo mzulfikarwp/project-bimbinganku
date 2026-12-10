@@ -12,6 +12,7 @@ const unduhRoutes = require('./routes/unduh');
 const bimbinganRoutes = require('./routes/bimbingan');
 const fotoRoutes = require('./routes/foto');
 const notifikasiRoutes = require('./routes/notifikasi');
+const chatRoutes = require('./routes/chat');
 
 const app = express();
 
@@ -26,6 +27,7 @@ app.use('/unduh', unduhRoutes); // tautan unduhan lampiran (token berumur 2 meni
 app.use('/bimbingan', bimbinganRoutes); // daftar mahasiswa bimbingan (khusus dosen)
 app.use('/foto', fotoRoutes); // upload dan hapus foto profil
 app.use('/notifikasi', notifikasiRoutes); // notifikasi dalam aplikasi (polling)
+app.use('/chat', chatRoutes); // chat mahasiswa <-> dosen (polling)
 
 // Foto profil disajikan langsung. Nama file acak dan tipe sudah divalidasi saat
 // upload, jadi aman dibuka tanpa token (supaya Image.network bisa memuatnya).

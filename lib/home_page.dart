@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'auth_page.dart';
 import 'calendar_page.dart';
-import 'chat/chat_dummy.dart';
 import 'chat/chat_list_page.dart';
+import 'chat/chat_models.dart';
 import 'chat/chat_room_page.dart';
 import 'create_session_page.dart';
 import 'notifications_page.dart';
@@ -157,6 +157,7 @@ class _HomePageState extends State<HomePage> {
   Timer? _notifTimer;
   Set<String> _knownNotifIds = {};
   bool _notifFirstLoad = true;
+  int _chatUnread = 0; // pesan chat belum dibaca (lencana tab Chat)
 
   bool get _isDosen => widget.role.toLowerCase() == 'dosen';
 
@@ -175,10 +176,11 @@ class _HomePageState extends State<HomePage> {
 
     // Notifikasi diambil dari server, dicek ulang tiap 15 detik (polling)
     _loadNotifications();
-    _notifTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => _loadNotifications(),
-    );
+    _loadChatUnread();
+    _notifTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _loadNotifications();
+      _loadChatUnread();
+    });
   }
 
   @override
@@ -206,6 +208,16 @@ class _HomePageState extends State<HomePage> {
       if (adaBaru) _loadSessions(silent: true);
     } on ApiException {
       // Polling yang gagal tidak perlu mengganggu pengguna; dicoba lagi nanti
+    }
+  }
+
+  Future<void> _loadChatUnread() async {
+    try {
+      final jumlah = await ApiService.getChatBelumDibaca();
+      if (!mounted || jumlah == _chatUnread) return;
+      setState(() => _chatUnread = jumlah);
+    } on ApiException {
+      // diabaikan; dicoba lagi pada putaran polling berikutnya
     }
   }
 
@@ -633,6 +645,7 @@ class _HomePageState extends State<HomePage> {
         _buildMhsBimbinganTab(),
         CalendarPage(events: _calendarEvents),
         _buildRiwayatTab(),
+        ChatListPage(isDosen: true, onChanged: _loadChatUnread),
         _buildProfilTab(),
       ];
     }
@@ -641,7 +654,7 @@ class _HomePageState extends State<HomePage> {
       _buildBerandaBody(),
       CalendarPage(events: _calendarEvents),
       _buildRiwayatTab(),
-      const ChatListPage(),
+      ChatListPage(isDosen: false, onChanged: _loadChatUnread),
       _buildProfilTab(),
     ];
   }
@@ -669,12 +682,19 @@ class _HomePageState extends State<HomePage> {
         activeIcon: Icon(Icons.history),
         label: 'Riwayat',
       ),
-      if (!_isDosen)
-        const BottomNavigationBarItem(
-          icon: Icon(Icons.chat_bubble_outline),
-          activeIcon: Icon(Icons.chat_bubble),
-          label: 'Chat',
+      BottomNavigationBarItem(
+        icon: Badge(
+          isLabelVisible: _chatUnread > 0,
+          label: Text('$_chatUnread'),
+          child: const Icon(Icons.chat_bubble_outline),
         ),
+        activeIcon: Badge(
+          isLabelVisible: _chatUnread > 0,
+          label: Text('$_chatUnread'),
+          child: const Icon(Icons.chat_bubble),
+        ),
+        label: 'Chat',
+      ),
       const BottomNavigationBarItem(
         icon: Icon(Icons.person_outline),
         activeIcon: Icon(Icons.person),
@@ -839,15 +859,14 @@ class _HomePageState extends State<HomePage> {
       context,
       MaterialPageRoute(
         builder: (_) => ChatRoomPage(
-          dosen: Dosen(
-            id: 'mhs_${m.id}',
+          kontak: ChatContact(
+            id: m.id,
             nama: m.name,
-            bidang: 'NIM ${m.nim}',
+            subtitle: 'NIM ${m.nim}',
           ),
-          autoReply: 'Baik Bu, terima kasih. Akan saya kerjakan.',
         ),
       ),
-    );
+    ).then((_) => _loadChatUnread());
   }
 
   Widget _buildMhsBimbinganTab() {
