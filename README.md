@@ -87,14 +87,3 @@ Belum ada data bawaan, jadi buat akun lewat layar **Daftar**:
 4. Login dosen: setujui atau tolak pengajuan di kartu slot.
 5. Pada sesi yang disetujui, kedua pihak bisa menulis catatan dan melampirkan file.
 6. Coba chat dan lihat notifikasi di akun satunya.
-
-## Struktur folder
-
-lib/                Kode Flutter (halaman, chat/, services/api_service.dart)
-backend/
-  index.js          Titik masuk server
-  routes/           auth, dosen, sesi, lampiran, notifikasi, chat, foto, ...
-  helpers/          akses sesi dan pembuat notifikasi
-  middleware/       verifikasi JWT dan peran
-  config/db.js      koneksi MySQL
-database/           Skrip database
